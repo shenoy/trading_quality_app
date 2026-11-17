@@ -9,7 +9,7 @@ from flask import Flask, jsonify, redirect, render_template, request, send_file,
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import text
 
-from emotions import EMOTIONS, ZONES, chart_meta, clean_emotions, zone_for
+from emotions import EMOTIONS, EMOTION_KEYS, ZONES, chart_meta, clean_emotions, zone_for
 
 app = Flask(__name__)
 
@@ -87,6 +87,17 @@ class Account(db.Model):
     # The balance this account started from. Optional (blank = not set).
     starting_balance = db.Column(db.Float, nullable=True)
     created = db.Column(db.DateTime, default=datetime.utcnow)
+    # Names of the sheets last imported for this account (JSON list). Each
+    # account has its own workbook, so each remembers its own sheets.
+    import_sheets = db.Column(db.Text, nullable=True)
+
+    @property
+    def remembered_sheets(self):
+        try:
+            names = json.loads(self.import_sheets or '[]')
+        except (TypeError, ValueError):
+            return []
+        return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
 
 
 class IBKRTrade(db.Model):
@@ -333,6 +344,13 @@ def ensure_schema():
         if 'exit_datetime' not in columns:
             db.session.execute(
                 text('ALTER TABLE trade ADD COLUMN exit_datetime VARCHAR(50)')
+            )
+        account_columns = {
+            row[1] for row in db.session.execute(text('PRAGMA table_info(account)'))
+        }
+        if 'import_sheets' not in account_columns:
+            db.session.execute(
+                text('ALTER TABLE account ADD COLUMN import_sheets TEXT')
             )
         # Emotion ratings: don't affect any score, so no re-score either.
         if 'emotions_json' not in columns:
@@ -878,6 +896,33 @@ HEADER_NAMES = {
 }
 
 
+# Emotion columns (1-10). Header names are matched without case, spaces or symbols.
+_EMOTION_HEADER_ALIASES = {
+    'greed': {'greedy'},
+    'fear': {'fearful'},
+    'tilt': {'tilted'},
+    'low_confidence': {'lackofconfidence', 'lackconfidence', 'lowconf'},
+    'overconfidence': {'overconfident', 'overconf'},
+    'desperation': {'desperate'},
+    'boredom': {'bored'},
+    'impatience': {'impatient'},
+    'overtrading': {'overtrade', 'overtraded'},
+}
+for _e in EMOTIONS:
+    HEADER_NAMES['emo_' + _e['key']] = (
+        {re.sub(r'[^a-z0-9]', '', _e['label'].lower())}
+        | _EMOTION_HEADER_ALIASES.get(_e['key'], set())
+    )
+
+
+def parse_emotion_level(value):
+    """A whole number 1-10 (5, 5.0 or "5"), otherwise None."""
+    number = parse_number(value)
+    if number is None or abs(number - round(number)) > 1e-9:
+        return None
+    return int(round(number)) if 1 <= round(number) <= 10 else None
+
+
 def parse_column_letter(text_value):
     """'B' -> 1, 'aa' -> 26. Anything else -> None."""
     text_value = (text_value or '').strip().upper()
@@ -943,6 +988,7 @@ def detect_extra_columns(rows, columns, overrides):
     P/L column, Equity is the right-most remaining number column, Notes is the
     column with the longest text."""
     found = {'risk': None, 'rr': None, 'equity': None, 'notes': None, 'exit': None, 'exit_date': None}
+    found.update({'emo_' + key: None for key in EMOTION_KEYS})
     used = {index for index in columns.values() if index is not None}
     for row in rows[:10]:
         for j, (value, _) in enumerate(row):
@@ -965,6 +1011,15 @@ def detect_extra_columns(rows, columns, overrides):
         if looks_like_ticker(at('ticker')) and parse_date_cell(at('date')) and parse_time_cell(at('time')):
             trade_rows.append(number)
     sample = trade_rows[:300]
+    # An emotion column only counts if it really holds 1-10 ratings (a Yes/No
+    # column that happens to be called "Overtrading" is not one).
+    for key in EMOTION_KEYS:
+        index = found['emo_' + key]
+        if index is not None and not any(
+            index < len(rows[n - 1]) and parse_emotion_level(rows[n - 1][index][0]) is not None
+            for n in sample
+        ):
+            found['emo_' + key] = None
     taken = used | {i for i in found.values() if i is not None}
     width = max((len(r) for r in rows), default=0)
 
@@ -1062,6 +1117,10 @@ def parse_sheet_rows(rows, columns):
             'equity': parse_number(cell('equity')[0]),
             'notes': notes.strip() if isinstance(notes, str) else '',
             'exit_text': format_exit_datetime(exit_when) if exit_when else None,
+            'emotions': {
+                key: level for key in EMOTION_KEYS
+                if (level := parse_emotion_level(cell('emo_' + key)[0])) is not None
+            },
         })
     return entries
 
@@ -1100,6 +1159,24 @@ def setup_from_notes(notes):
     return 'medium'
 
 
+def choose_sheets(all_sheets, wanted):
+    """Keeps only the wanted sheets that exist in the file (the order of the file
+    is kept). If none of them exist, every sheet is used. Returns
+    (sheets to read, whether it had to fall back to all of them)."""
+    wanted = set(wanted or [])
+    if not wanted:
+        return all_sheets, False
+    kept = [(name, rows) for name, rows in all_sheets if name in wanted]
+    if not kept:
+        return all_sheets, True
+    return kept, False
+
+
+def looks_like_trades(rows):
+    columns, missing = detect_columns(rows)
+    return not missing
+
+
 def build_import_preview(account, sheets, overrides):
     """Works out what the sheet(s) can fill in and which rows are new."""
     trades = (
@@ -1116,6 +1193,7 @@ def build_import_preview(account, sheets, overrides):
 
     sheet_notes, unmatched, kept_different, proposals, new_trades = [], [], [], {}, []
     exit_proposals, exit_already = {}, 0
+    emotion_proposals = {}
     seen_new = set()
     rows_read = rows_without_link = already_same = 0
     for name, rows in sheets:
@@ -1159,6 +1237,16 @@ def build_import_preview(account, sheets, overrides):
                             'trade': trade, 'exit': entry['exit_text'],
                             'row': entry['row'], 'sheet': name,
                         })
+                if entry['emotions']:
+                    # only ratings the trade doesn't have yet; saved ones are never overwritten
+                    missing_levels = {
+                        k: v for k, v in entry['emotions'].items() if k not in trade.emotions
+                    }
+                    if missing_levels:
+                        emotion_proposals.setdefault(trade.id, {
+                            'trade': trade, 'emotions': missing_levels,
+                            'row': entry['row'], 'sheet': name,
+                        })
                 if not entry['url']:
                     rows_without_link += 1
                 elif has_screenshot(trade):
@@ -1185,12 +1273,14 @@ def build_import_preview(account, sheets, overrides):
                         'risk': entry['risk'], 'rr': entry['rr'], 'equity': entry['equity'],
                         'pl': entry['risk'] * entry['rr'],
                         'url': entry['url'], 'notes': entry['notes'], 'quality': quality,
+                        'emotions': entry['emotions'],
                         'exit_text': (entry['exit_text'] or '').replace('T', ' '),
                         'sheet': name, 'row': entry['row'],
                         'payload': json.dumps({
                             'ticker': entry['ticker'], 'when': when_text, 'risk': entry['risk'],
                             'rr': entry['rr'], 'equity': entry['equity'], 'url': entry['url'] or '',
                             'exit': entry['exit_text'] or '',
+                            'emotions': entry['emotions'],
                         }, separators=(',', ':')),
                     })
 
@@ -1214,6 +1304,11 @@ def build_import_preview(account, sheets, overrides):
     exit_fills = sorted(
         exit_proposals.values(), key=lambda f: (f['trade'].position or 0, f['trade'].id)
     )
+    emotion_fills = sorted(
+        emotion_proposals.values(), key=lambda f: (f['trade'].position or 0, f['trade'].id)
+    )
+    for fill in emotion_fills:
+        fill['payload'] = json.dumps(fill['emotions'], separators=(',', ':'))
     new_trades.sort(key=lambda n: n['when'])
     filled_ids = {f['trade'].id for f in fills}
     still_missing = [t for t in trades if not has_screenshot(t) and t.id not in filled_ids]
@@ -1224,6 +1319,7 @@ def build_import_preview(account, sheets, overrides):
         'fills': fills,
         'exit_fills': exit_fills,
         'exit_already': exit_already,
+        'emotion_fills': emotion_fills,
         'new_trades': new_trades[:MAX_NEW_TRADES],
         'new_total': len(new_trades),
         'unmatched': unmatched[:MAX_LISTED_ROWS],
@@ -1260,6 +1356,10 @@ def import_screenshots():
         'add_skipped': request.args.get('add_skipped', type=int),
         'exits': request.args.get('exits', type=int),
         'exit_skipped': request.args.get('exit_skipped', type=int),
+        'emos': request.args.get('emos', type=int),
+        'emo_skipped': request.args.get('emo_skipped', type=int),
+        'remembered_sheets': account.remembered_sheets,
+        'sheet_choice': None,
     }
     if request.method == 'POST':
         upload = request.files.get('file')
@@ -1277,13 +1377,56 @@ def import_screenshots():
             data = upload.read(MAX_UPLOAD_BYTES + 1)
             if len(data) > MAX_UPLOAD_BYTES:
                 raise UploadError('That file is too large (the limit is 10 MB).')
-            context['result'] = build_import_preview(
-                account, read_sheets(upload.filename, data), overrides
+            all_sheets = read_sheets(upload.filename, data)
+            chosen = [n for n in request.form.getlist('sheets') if n]
+            explicit = bool(chosen)
+            # No explicit choice (e.g. "Import latest version"): use the sheets
+            # remembered for this account.
+            sheets, fell_back = choose_sheets(
+                all_sheets, chosen or account.remembered_sheets
             )
+            context['result'] = build_import_preview(account, sheets, overrides)
+            context['sheet_choice'] = {
+                'all': [name for name, _ in all_sheets],
+                'used': [name for name, _ in sheets],
+                'fell_back': fell_back,
+                'remembered': explicit or (bool(account.remembered_sheets) and not fell_back),
+            }
+            if explicit and not fell_back and len(all_sheets) > 1:
+                account.import_sheets = json.dumps([name for name, _ in sheets])
+                db.session.commit()
             context['stage'] = 'preview'
         except UploadError as problem:
             context['error'] = str(problem)
     return render_template('import_screenshots.html', **context)
+
+
+@app.route('/import-screenshots/sheets', methods=['POST'])
+def import_sheet_names():
+    """The sheets in an uploaded workbook, for the sheet picker on the import
+    page. Nothing is saved. `selected` is what to tick: the sheets remembered
+    for this account that exist in the file, otherwise every sheet that looks
+    like it holds trades."""
+    account = get_active_account()
+    upload = request.files.get('file')
+    try:
+        if upload is None or not upload.filename:
+            raise UploadError('Please choose an Excel (.xlsx) or CSV file first.')
+        data = upload.read(MAX_UPLOAD_BYTES + 1)
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise UploadError('That file is too large (the limit is 10 MB).')
+        sheets = [
+            {'name': name, 'trades': looks_like_trades(rows)}
+            for name, rows in read_sheets(upload.filename, data)
+        ]
+    except UploadError as problem:
+        return jsonify({'error': str(problem)}), 400
+    names = [s['name'] for s in sheets]
+    selected = [n for n in account.remembered_sheets if n in names]
+    remembered = bool(selected)
+    if not selected:
+        selected = [s['name'] for s in sheets if s['trades']] or names
+    return jsonify({'sheets': sheets, 'selected': selected, 'remembered': remembered})
 
 
 def fill_screenshots(account):
@@ -1322,6 +1465,31 @@ def fill_exit_times(account):
             skipped += 1
             continue
         trade.exit_datetime = exit_text
+        filled += 1
+    return filled, skipped
+
+
+def fill_emotions(account):
+    """Fill the ticked emotion ratings. Only ratings the trade doesn't have
+    yet are added: a saved rating is never overwritten."""
+    filled = skipped = 0
+    for raw_id in dict.fromkeys(request.form.getlist('apply_emotions')):
+        try:
+            trade = db.session.get(Trade, int(raw_id))
+            wanted = json.loads(request.form.get(f'emotions_{raw_id}', '{}'))
+        except (ValueError, TypeError):
+            trade, wanted = None, {}
+        wanted = clean_emotions(wanted) if isinstance(wanted, dict) else {}
+        if trade is None or trade.account_id != account.id:
+            skipped += 1
+            continue
+        merged = dict(trade.emotions)
+        new = {k: v for k, v in wanted.items() if k not in merged}
+        if not new:
+            skipped += 1
+            continue
+        merged.update(new)
+        trade.emotions_json = json.dumps(merged)
         filled += 1
     return filled, skipped
 
@@ -1365,6 +1533,7 @@ def add_new_trades(account):
         quality = request.form.get(f'quality_{raw_index}')
         if quality not in ('good', 'medium', 'bad'):
             quality = 'medium'
+        rated = clean_emotions(row.get('emotions') or {}) if isinstance(row, dict) else {}
         risk_answer = None if answers['answer_risk'] == 'blank' else answers['answer_risk']
         daily_answer = None if answers['answer_daily'] == 'blank' else answers['answer_daily']
         scores = calculate_scores({
@@ -1382,6 +1551,7 @@ def add_new_trades(account):
             impatient_trading_str='no', fearful_trading_str='no',
             screenshot_url=clean_url(row.get('url')),
             exit_datetime=clean_exit_datetime(row.get('exit')),
+            emotions_json=json.dumps(rated) if rated else None,
             setup_score=scores['setup_score'], profit_score=scores['profit_score'],
             stop_loss_score=scores['stop_loss_score'], risk_score=scores['risk_score'],
             daily_risk_score=scores['daily_risk_score'], psychology_score=scores['psychology_score'],
@@ -1410,12 +1580,14 @@ def apply_import():
     account = get_active_account()
     filled, skipped = fill_screenshots(account)
     exits, exit_skipped = fill_exit_times(account)
+    emos, emo_skipped = fill_emotions(account)
     added, add_skipped = add_new_trades(account)
     db.session.commit()
     return redirect(url_for(
         'import_screenshots', filled=filled, skipped=skipped,
         added=added, add_skipped=add_skipped,
         exits=exits, exit_skipped=exit_skipped,
+        emos=emos, emo_skipped=emo_skipped,
     ))
 
 

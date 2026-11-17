@@ -19,13 +19,14 @@
     </div>
 
     {% if filled is not none or added is not none %}
-    {% set skipped_total = (skipped or 0) + (add_skipped or 0) + (exit_skipped or 0) %}
+    {% set skipped_total = (skipped or 0) + (add_skipped or 0) + (exit_skipped or 0) + (emo_skipped or 0) %}
     <div class="alert alert-success">
         {% if added %}Added <strong>{{ added }}</strong> new trade{{ '' if added == 1 else 's' }}.{% endif %}
         {% if filled %}Filled <strong>{{ filled }}</strong> screenshot link{{ '' if filled == 1 else 's' }}.{% endif %}
         {% if exits %}Filled <strong>{{ exits }}</strong> exit time{{ '' if exits == 1 else 's' }}.{% endif %}
-        {% if not added and not filled and not exits %}Nothing was changed.{% endif %}
-        {% if skipped_total %}<div class="small mt-1">{{ skipped_total }} item{{ '' if skipped_total == 1 else 's' }} skipped (already had a screenshot or exit time, already in the app, or not valid).</div>{% endif %}
+        {% if emos %}Filled emotion ratings on <strong>{{ emos }}</strong> trade{{ '' if emos == 1 else 's' }}.{% endif %}
+        {% if not added and not filled and not exits and not emos %}Nothing was changed.{% endif %}
+        {% if skipped_total %}<div class="small mt-1">{{ skipped_total }} item{{ '' if skipped_total == 1 else 's' }} skipped (already had a screenshot, exit time or emotion rating, already in the app, or not valid).</div>{% endif %}
         <a href="/trades-list" class="alert-link small">View All Trades</a>
     </div>
     {% endif %}
@@ -44,11 +45,22 @@
                             <div class="small min-w-0">
                                 <div class="text-muted">Last file used for {{ account.name }}</div>
                                 <div class="fw-semibold text-break" id="lastFileName"></div>
+                                {% if remembered_sheets %}
+                                <div class="text-muted mt-1">Sheets: {{ remembered_sheets | join(', ') }}</div>
+                                {% endif %}
                             </div>
-                            <button type="button" class="btn btn-primary btn-sm flex-shrink-0" id="reimportBtn">Import latest version</button>
+                            <div class="d-flex flex-column gap-2 flex-shrink-0">
+                                <button type="button" class="btn btn-primary btn-sm" id="reimportBtn">Import latest version</button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" id="changeSheetsBtn">Change sheets</button>
+                            </div>
                         </div>
                         <button type="button" class="btn btn-outline-secondary w-100" id="chooseBtn">Choose file&hellip;</button>
                         <div class="small mt-2 text-muted" id="pickedName" aria-live="polite">The file is remembered separately for each account.</div>
+                    </div>
+                    <div class="mb-3" id="sheetPicker" hidden>
+                        <div class="form-label mb-1">Sheets to import</div>
+                        <div id="sheetList" class="border rounded p-2" role="group" aria-label="Sheets to import"></div>
+                        <div class="small mt-1" id="sheetNote"></div>
                     </div>
                     <div class="mb-3" id="nativePicker">
                         <input type="file" class="form-control" name="file" accept=".xlsx,.xlsm,.csv" required>
@@ -91,12 +103,28 @@
     {# ------------------------------ PREVIEW ------------------------------ #}
     <p class="text-muted">Checked against the trades in <strong>{{ account.name }}</strong>. Nothing has been saved yet.</p>
 
+    {% if sheet_choice and sheet_choice.all | length > 1 %}
+    <div class="small mb-2">
+        <span class="text-muted">Sheets imported:</span>
+        {% for n in sheet_choice.used %}<span class="badge bg-info text-dark">{{ n }}</span> {% endfor %}
+        {% set unused = sheet_choice.all | reject('in', sheet_choice.used) | list %}
+        {% if unused %}<span class="text-muted ms-2">Not imported:</span>
+        {% for n in unused %}<span class="badge bg-secondary">{{ n }}</span> {% endfor %}{% endif %}
+        {% if sheet_choice.fell_back %}
+        <div class="text-danger mt-1">The sheets remembered for {{ account.name }} aren't in this file, so every sheet was read.</div>
+        {% elif sheet_choice.remembered %}
+        <div class="text-muted mt-1">Remembered for {{ account.name }}, so next time only these sheets are read.</div>
+        {% endif %}
+        <a href="/import-screenshots" class="ms-1">Change sheets</a>
+    </div>
+    {% endif %}
+
     {% for sheet in result.sheets %}
     <div class="small mb-1 {{ 'text-danger' if sheet.problem else 'text-muted' }}">
         Sheet &ldquo;{{ sheet.name }}&rdquo;:
         {% if sheet.problem %}{{ sheet.problem }}
         {% else %}ticker = column {{ sheet.columns.ticker }}, date = {{ sheet.columns.date }}, time = {{ sheet.columns.time }},
-        {% if sheet.columns.link %}link = {{ sheet.columns.link }}{% else %}no screenshot-link column (nothing to fill){% endif %}{% if sheet.extra.risk %}, risk = {{ sheet.extra.risk }}{% endif %}{% if sheet.extra.rr %}, R:R = {{ sheet.extra.rr }}{% endif %}{% if sheet.extra.equity %}, equity = {{ sheet.extra.equity }}{% endif %}{% if sheet.extra.notes %}, notes = {{ sheet.extra.notes }}{% endif %}{% if sheet.extra.exit %}, exit time = {{ sheet.extra.exit }}{% if sheet.extra.exit_date %} + exit date = {{ sheet.extra.exit_date }}{% endif %}{% else %}, no exit-time column (exit times won't be filled){% endif %}
+        {% if sheet.columns.link %}link = {{ sheet.columns.link }}{% else %}no screenshot-link column (nothing to fill){% endif %}{% if sheet.extra.risk %}, risk = {{ sheet.extra.risk }}{% endif %}{% if sheet.extra.rr %}, R:R = {{ sheet.extra.rr }}{% endif %}{% if sheet.extra.equity %}, equity = {{ sheet.extra.equity }}{% endif %}{% if sheet.extra.notes %}, notes = {{ sheet.extra.notes }}{% endif %}{% if sheet.extra.exit %}, exit time = {{ sheet.extra.exit }}{% if sheet.extra.exit_date %} + exit date = {{ sheet.extra.exit_date }}{% endif %}{% else %}, no exit-time column (exit times won't be filled){% endif %}{% for e in emotion_scales %}{% set letter = sheet.extra['emo_' ~ e.key] %}{% if letter %}, {{ e.label | lower }} = {{ letter }}{% endif %}{% endfor %}
         &mdash; {{ sheet.rows }} trade row{{ '' if sheet.rows == 1 else 's' }} read.
         {% if sheet.cant_add %}<span class="text-warning-emphasis">New trades can't be added from this sheet: no {{ sheet.cant_add | join(', ') }} column found. Enter the column letters on the upload page and try again.</span>{% endif %}
         {% endif %}
@@ -106,13 +134,14 @@
     <div class="d-flex flex-wrap gap-2 my-3">
         <span class="badge bg-success fs-6">{{ result.fills | length }} screenshots to fill</span>
         <span class="badge bg-info text-dark fs-6">{{ result.exit_fills | length }} exit times to fill</span>
+        <span class="badge bg-info text-dark fs-6">{{ result.emotion_fills | length }} trades get emotion ratings</span>
         <span class="badge bg-primary fs-6">{{ result.new_total }} new trade{{ '' if result.new_total == 1 else 's' }} to add</span>
         <span class="badge bg-secondary fs-6">{{ result.already_same + result.kept_different | length }} already have a screenshot</span>
         <span class="badge bg-warning text-dark fs-6">{{ result.unmatched_total }} rows can't be used</span>
         <span class="badge bg-danger fs-6">{{ result.still_missing | length }} trades will still have no screenshot</span>
     </div>
 
-    {% if result.fills or result.exit_fills or result.new_trades %}
+    {% if result.fills or result.exit_fills or result.emotion_fills or result.new_trades %}
     <form method="POST" action="/import-screenshots/apply">
 
         {% if result.exit_fills %}
@@ -142,6 +171,49 @@
                             <td class="text-nowrap">
                                 {{ f.exit | replace('T', ' ') }}
                                 <input type="hidden" name="exit_{{ f.trade.id }}" value="{{ f.exit }}">
+                            </td>
+                            <td class="text-muted small">{{ f.sheet }}, row {{ f.row }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if result.emotion_fills %}
+        <div class="card shadow-sm p-4 mb-4">
+            <h5 class="mb-1">Emotion ratings that will be filled</h5>
+            <p class="small text-muted">These trades are already in the app. Only emotions they don't have a rating for yet are added; a saved rating is never overwritten.</p>
+            <div class="table-responsive">
+                <table class="table table-sm table-striped align-middle mb-0">
+                    <thead class="table-dark">
+                        <tr>
+                            <th><input type="checkbox" class="form-check-input" checked aria-label="Select all"
+                                       onchange="document.querySelectorAll('.emo-check').forEach(c => c.checked = this.checked)"></th>
+                            <th>ID</th>
+                            <th>Ticker</th>
+                            <th>Entry</th>
+                            <th>Ratings found in the sheet</th>
+                            <th>Source</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for f in result.emotion_fills %}
+                        <tr>
+                            <td>
+                                <input type="checkbox" class="form-check-input emo-check" name="apply_emotions" value="{{ f.trade.id }}" checked>
+                                <input type="hidden" name="emotions_{{ f.trade.id }}" value="{{ f.payload }}">
+                            </td>
+                            <td>{{ f.trade.id }}</td>
+                            <td><strong>{{ f.trade.ticker }}</strong></td>
+                            <td class="text-nowrap">{{ f.trade.entry_datetime | replace('T', ' ') }}</td>
+                            <td>
+                                <div class="emo-chips">
+                                    {% for e in emotion_scales if e.key in f.emotions %}
+                                    <span class="emo-chip zone-{{ emotion_zone(f.emotions[e.key]) }}">{{ e.label }} {{ f.emotions[e.key] }}</span>
+                                    {% endfor %}
+                                </div>
                             </td>
                             <td class="text-muted small">{{ f.sheet }}, row {{ f.row }}</td>
                         </tr>
@@ -229,6 +301,7 @@
                             <th>Equity</th>
                             <th>Setup</th>
                             <th>Notes from the sheet</th>
+                            <th>Emotions</th>
                             <th>Link</th>
                         </tr>
                     </thead>
@@ -254,6 +327,15 @@
                                 </select>
                             </td>
                             <td class="small text-muted" title="{{ n.notes }}">{{ n.notes[:70] }}{% if n.notes | length > 70 %}&hellip;{% endif %}</td>
+                            <td>
+                                {% if n.emotions %}
+                                <div class="emo-chips">
+                                    {% for e in emotion_scales if e.key in n.emotions %}
+                                    <span class="emo-chip zone-{{ emotion_zone(n.emotions[e.key]) }}">{{ e.label }} {{ n.emotions[e.key] }}</span>
+                                    {% endfor %}
+                                </div>
+                                {% else %}&mdash;{% endif %}
+                            </td>
                             <td>{% if n.url %}<a href="{{ n.url }}" target="_blank" rel="noopener noreferrer">link</a>{% else %}&mdash;{% endif %}</td>
                         </tr>
                         {% endfor %}
@@ -354,7 +436,8 @@
    keep the plain upload box. Each account remembers its own file. */
 (function () {
     const form = document.getElementById('importForm');
-    if (!form || !('showOpenFilePicker' in window)) return;
+    if (!form) return;
+    const canRemember = 'showOpenFilePicker' in window;
     const input = form.querySelector('input[type=file]');
     const picker = document.getElementById('fsPicker');
     const lastRow = document.getElementById('lastFileRow');
@@ -366,9 +449,14 @@
     const ACCOUNT_ID = {{ account.id | tojson }};
     const KEY = 'account-' + ACCOUNT_ID;   // one remembered file per account
 
-    picker.hidden = false;
-    document.getElementById('nativePicker').hidden = true;
-    input.required = false;
+    if (canRemember) {
+        picker.hidden = false;
+        document.getElementById('nativePicker').hidden = true;
+        input.required = false;
+    } else {
+        // plain upload box (Firefox, Safari): still list the sheets once a file is picked
+        input.addEventListener('change', function () { if (input.files[0]) loadSheets(input.files[0]); });
+    }
 
     const db = () => new Promise((resolve, reject) => {
         const req = indexedDB.open('tt-import', 1);
@@ -406,6 +494,53 @@
         lastRow.hidden = false;
         chooseBtn.textContent = 'Choose a different file\u2026';
     }
+    // ----- sheet picker: lists the workbook's sheets and ticks the remembered ones -----
+    const sheetBox = document.getElementById('sheetPicker');
+    const sheetList = document.getElementById('sheetList');
+    const sheetNote = document.getElementById('sheetNote');
+    async function loadSheets(file) {
+        sheetBox.hidden = true;
+        sheetList.textContent = '';
+        try {
+            const body = new FormData();
+            body.append('file', file);
+            const reply = await fetch('/import-screenshots/sheets', { method: 'POST', body: body });
+            const info = await reply.json();
+            if (!reply.ok) { say(info.error || 'Could not read that file.', true); return; }
+            if (info.sheets.length < 2) return;      // one sheet: nothing to choose
+            info.sheets.forEach(function (sheet, i) {
+                const row = document.createElement('div');
+                row.className = 'form-check';
+                const box = document.createElement('input');
+                box.type = 'checkbox'; box.name = 'sheets'; box.value = sheet.name;
+                box.id = 'sheet_' + i; box.className = 'form-check-input';
+                box.checked = info.selected.indexOf(sheet.name) !== -1;
+                const label = document.createElement('label');
+                label.htmlFor = box.id; label.className = 'form-check-label';
+                label.textContent = sheet.name;
+                if (!sheet.trades) {
+                    const hint = document.createElement('span');
+                    hint.className = 'text-muted small ms-2';
+                    hint.textContent = 'no trade columns found';
+                    label.appendChild(hint);
+                }
+                row.appendChild(box); row.appendChild(label); sheetList.appendChild(row);
+            });
+            sheetNote.className = 'small mt-1 text-muted';
+            sheetNote.textContent = info.remembered
+                ? 'Ticked from what was imported last time for this account.'
+                : 'Tick the sheets to import. The choice is remembered for this account.';
+            sheetBox.hidden = false;
+        } catch (e) { /* the preview still works without the picker */ }
+    }
+    form.addEventListener('submit', function (event) {
+        if (!sheetBox.hidden && !sheetList.querySelector('input:checked')) {
+            event.preventDefault();
+            sheetNote.className = 'small mt-1 text-danger';
+            sheetNote.textContent = 'Tick at least one sheet.';
+        }
+    });
+
     const say = (msg, bad) => { note.textContent = msg; note.className = 'small mt-2 ' + (bad ? 'text-danger' : 'text-muted'); };
 
     chooseBtn.addEventListener('click', async () => {
@@ -418,9 +553,11 @@
             };
             if (lastHandle) opts.startIn = lastHandle;
             const [handle] = await window.showOpenFilePicker(opts);
-            useFile(await handle.getFile());
+            const picked = await handle.getFile();
+            useFile(picked);
             await remember(handle);
             showLast(handle);
+            loadSheets(picked);
             say('Selected ' + handle.name + '. Press "Upload and preview" to continue.');
         } catch (e) {
             if (e.name !== 'AbortError') say('Could not open that file: ' + e.message, true);
@@ -435,13 +572,32 @@
                 return;
             }
             useFile(await lastHandle.getFile());   // always the current contents on disk
+            // one click means "same sheets as last time": hide any half-made choice
+            sheetList.textContent = '';
+            sheetBox.hidden = true;
             form.requestSubmit();
         } catch (e) {
             say('Could not open ' + lastHandle.name + ' (moved, renamed or deleted?). Choose it again.', true);
         }
     });
 
-    recall().then(h => { if (h) showLast(h); });
+    document.getElementById('changeSheetsBtn').addEventListener('click', async () => {
+        try {
+            if (await lastHandle.queryPermission({ mode: 'read' }) !== 'granted' &&
+                await lastHandle.requestPermission({ mode: 'read' }) !== 'granted') {
+                say('Permission to read the file was not given.', true);
+                return;
+            }
+            const file = await lastHandle.getFile();
+            useFile(file);
+            say('Using ' + lastHandle.name + '. Choose the sheets, then press "Upload and preview".');
+            loadSheets(file);
+        } catch (e) {
+            say('Could not open ' + lastHandle.name + ' (moved, renamed or deleted?). Choose it again.', true);
+        }
+    });
+
+    if (canRemember) recall().then(h => { if (h) showLast(h); });
 })();
 </script>
 </body>

@@ -7,9 +7,10 @@ looks like). Level 1 is the slightest nudge, level 10 the most intense.
 Where the text comes from:
   * Greed, Fear, Tilt          - the deck's own 10-level scales (slides 50-55).
   * Boredom, Impatience,
-    Overtrading                - the deck's 1-10 maps, which describe four bands
-                                 (1-3, 4-6, 7-8, 9-10); every level in a band
-                                 shares that band's wording (slides 113-119).
+    Overtrading                - the deck's 1-10 maps describe four bands (1-3,
+                                 4-6, 7-8, 9-10); each is drafted here into ten
+                                 distinct levels, keeping the deck's wording at
+                                 the matching points (slides 113-119).
   * Overconfidence             - the deck's confidence scale (levels 5-10) plus
                                  its overconfidence map; drafted into ten levels.
   * Low confidence             - the deck's confidence scale (levels 1-4) and its
@@ -34,17 +35,6 @@ def zone_for(level):
         if low <= level <= high:
             return name
     return None
-
-
-def _banded(bands):
-    """bands: [(last_level, mental, technical), ...] -> ten (mental, technical)."""
-    levels = []
-    for level in range(1, 11):
-        for last, mental, technical in bands:
-            if level <= last:
-                levels.append((mental, technical))
-                break
-    return levels
 
 
 EMOTIONS = [
@@ -231,54 +221,93 @@ EMOTIONS = [
         'label': 'Boredom',
         'color': '#7a8794',
         'point': 'dash',
-        'source': 'Deck slide 113 (banded: 1-3, 4-6, 7-8, 9-10)',
+        'source': 'Deck slide 113: its four bands (1-3, 4-6, 7-8, 9-10) spread over ten levels',
+        'drafted': True,
         'logic': "Boredom is the price of discipline. My job is not to trade; my job is to execute an edge.",
-        'levels': _banded([
-            (3, "Acceptance of market pace; zero urge to act without a signal. Relaxed posture, calm engagement, stepping away comfortably.",
-                "Disciplined waiting; strict adherence to watchlists and plans."),
-            (6, "Under-stimulated; feeling like time is being wasted. Restlessness, checking phone, switching chart timeframes.",
-                "Lowering entry criteria; taking borderline or secondary setups."),
-            (8, "Resentment toward inactivity; feeling compelled to trade. Tense posture, rapid scrolling, adding unnecessary indicators.",
-                "Forcing positions in low-volume or chop zones without edge."),
-            (10, "Total detachment from plan; seeking thrills and dopamine. Pacing, erratic mouse movements, ignoring risk parameters.",
-                 "Reckless over-sized gambling on random non-watchlist assets."),
-        ]),
+        'levels': [
+            ('Calm and content to wait. No urge to act without a signal. Relaxed posture.',
+             'Disciplined waiting. Watchlist and plan are all I look at.'),
+            ('A little idle, but happy to step away from the screen.',
+             'Waiting for planned setups. May tidy the watchlist or update the journal.'),
+            ('The market feels slow, but I accept its pace.',
+             'Still strict about watchlists and the plan, though glancing at other charts.'),
+            ('Under-stimulated. A first sense that time is being wasted. Reaching for my phone.',
+             'Switching chart timeframes for no reason. Entry criteria still intact.'),
+            ('Restless. Wanting something to happen.',
+             'Loosening my entry criteria a little. Looking at borderline setups.'),
+            ("Feeling I'm wasting the day. Hard to stay with the plan.",
+             'Taking borderline or secondary setups.'),
+            ('Resentment toward inactivity. Feeling compelled to trade. Tense posture, rapid scrolling.',
+             'Adding unnecessary indicators to manufacture a signal.'),
+            ('Itching to act. A flat market feels like a personal insult.',
+             'Forcing positions in low-volume or chop zones without edge.'),
+            ('Detached from the plan. Seeking thrills and dopamine. Pacing, erratic mouse movements.',
+             "Ignoring risk parameters. Trading assets that aren't on my watchlist."),
+            ('Total detachment. Trading for the buzz of it.',
+             'Reckless, over-sized gambling on random non-watchlist assets.'),
+        ],
     },
     {
         'key': 'impatience',
         'label': 'Impatience',
         'color': '#0f8a5f',
         'point': 'cross',
-        'source': 'Deck slide 117 (banded: 1-3, 4-6, 7-8, 9-10)',
+        'source': 'Deck slide 117: its four bands (1-3, 4-6, 7-8, 9-10) spread over ten levels',
+        'drafted': True,
         'logic': "A missed move costs $0. A chased trade degrades my Risk-to-Reward, inflates my risk, and turns execution into a gamble.",
-        'levels': _banded([
-            (3, "Content to let price come to designated entry zones. Steady breathing, relaxed hands, comfortable waiting.",
-                "Clean limit order execution at planned structural levels."),
-            (6, "Anxiety seeing price move in desired direction without you. Leaning in, hovering cursor over order button, foot tapping.",
-                "Early triggers; jumping the gun before full candle closure."),
-            (8, "High FOMO; urgent need to jump into any expanding move. Elevated heart rate, tense shoulders, rapid clicking.",
-                "Chasing price; buying breakout tops or selling breakdown bottoms."),
-            (10, "Panic-driven execution; desperate need for immediate results. Violent mouse clicking, physical agitation, rapid breathing.",
-                 "Hyperactive chasing; taking terrible Risk-to-Reward on extended moves."),
-        ]),
+        'levels': [
+            ('Content to let price come to my entry zones. Steady breathing, relaxed hands.',
+             'Clean limit orders at planned structural levels.'),
+            ('Comfortable waiting, but noticing how slowly price is moving.',
+             'Orders still placed at planned levels. Checking the clock more.'),
+            ('A slight itch for price to hurry up. Still relaxed.',
+             'Still waiting for the full setup before acting.'),
+            ('Uneasy watching price move without me. Leaning toward the screen, cursor hovering over the order button.',
+             'Moving my limit order closer to price.'),
+            ('Foot tapping. Anxious that the move will leave without me.',
+             'Early triggers: jumping the gun before the candle has fully closed.'),
+            ('Anxiety seeing price move in my desired direction without me.',
+             'Entering on the first hint instead of the confirmed signal.'),
+            ('FOMO. Urgent need to jump into any expanding move. Heart rate rising, shoulders tense.',
+             'Entering anywhere inside a move that is already running.'),
+            ("Rapid clicking. I can't stand watching it go.",
+             'Chasing price: buying breakout tops or selling breakdown bottoms.'),
+            ('Panic-driven. Desperate for immediate results. Physical agitation, rapid breathing.',
+             'Hyperactive chasing: in, out and back in again within minutes.'),
+            ('Violent mouse clicking. Nothing matters except being in the move right now.',
+             'Taking terrible Risk-to-Reward on extended moves.'),
+        ],
     },
     {
         'key': 'overtrading',
         'label': 'Overtrading',
         'color': '#7c5cd6',
         'point': 'rectRounded',
-        'source': 'Deck slide 119 (banded: 1-3, 4-6, 7-8, 9-10)',
+        'source': 'Deck slide 119: its four bands (1-3, 4-6, 7-8, 9-10) spread over ten levels',
+        'drafted': True,
         'logic': "More trades do not equal more money. They equal higher friction and lower edge. My job is to protect capital, not force volume.",
-        'levels': _banded([
-            (3, "Total process focus; zero urge to force unscripted volume. Hands off keys, calm posture, monitoring setups passively.",
-                "Strictly executing defined setups according to plan parameters."),
-            (6, "Urge to recover a loss or 'make back money' during the session. Frequently switching charts, hovering cursor, checking P&L.",
-                "Lowering criteria; re-entering closed trades without fresh signals."),
-            (8, "Refusing to accept a red session; treating the market as endless cash. Fast scrolling, multiple ticket windows open, refusing to leave.",
-                "Flipping positions long/short rapidly on micro timeframes."),
-            (10, "Revenge spiral; prefrontal cortex offline; acting purely on impulse. Complete physical agitation, impulsive clicking, pacing the room.",
-                 "Doubling or tripling trade sizes on unanalyzed charts until blow-up."),
-        ]),
+        'levels': [
+            ('Total process focus. No urge to force volume. Hands off the keys, calm posture.',
+             'Executing only defined setups according to the plan.'),
+            ('Calm, monitoring setups passively. Happy to stop when the plan is done.',
+             'Trade count matches the plan for the session.'),
+            ('A mild itch to do a bit more once my planned trades are done.',
+             "Planned setups only, but staying at the screen after the day's work is finished."),
+            ('Urge to recover a loss during the session. Checking P&L repeatedly, switching charts often.',
+             'Taking one more trade than planned.'),
+            ('Cursor hovering. Looking for the next trade before the last one has finished.',
+             'Lowering my criteria to find more trades.'),
+            ('Need to make the money back today.',
+             'Re-entering closed trades without a fresh signal.'),
+            ('Refusing to accept a red session. Treating the market as endless cash. Fast scrolling, several ticket windows open.',
+             'Trade count well above my daily limit.'),
+            ("Can't leave. Staying means I might still win it back.",
+             'Flipping positions long and short on micro timeframes.'),
+            ('Revenge spiral. Thinking brain offline. Acting purely on impulse.',
+             'Clicking in and out of trades with no analysis. Size creeping up.'),
+            ('Complete physical agitation. Pacing, impulsive clicking.',
+             'Doubling or tripling trade sizes on unanalyzed charts until blow-up.'),
+        ],
     },
 ]
 
