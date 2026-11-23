@@ -10,6 +10,7 @@
             <a href="/trades-list" {% if p.startswith('/trades-list') or p.startswith('/trade/') or p == '/new-trade' or p.startswith('/import-screenshots') %}aria-current="page"{% endif %}>All trades</a>
             <a href="/ibkr" {% if p == '/ibkr' or p.startswith('/ibkr/') %}aria-current="page"{% endif %}>IBKR trades</a>
             <a href="/ibkr-charts" {% if p.startswith('/ibkr-charts') %}aria-current="page"{% endif %}>IBKR charts</a>
+            <a href="/confidence" {% if p.startswith('/confidence') %}aria-current="page"{% endif %}>Confidence</a>
             <a href="/accounts" {% if p.startswith('/accounts') %}aria-current="page"{% endif %}>Accounts</a>
             <a href="/settings" {% if p.startswith('/settings') %}aria-current="page"{% endif %}>Settings</a>
         </div>

@@ -112,6 +112,40 @@ class IBKRTrade(db.Model):
     timestamp = db.Column(db.DateTime, default=datetime.utcnow)
 
 
+# --- CONFIDENCE BUILDER ---
+# Shared by the whole app (deliberately no account_id): confidence belongs to
+# the trader, not to one account.
+class Accomplishment(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    text = db.Column(db.String(300), nullable=False)
+    achieved_on = db.Column(db.String(10), nullable=True)   # YYYY-MM-DD, optional
+    created = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class AccomplishmentNote(db.Model):
+    """How an accomplishment was reached: steps, lessons, difficulties, and how
+    it became a stepping stone. Optionally linked to an accomplishment."""
+    id = db.Column(db.Integer, primary_key=True)
+    accomplishment_id = db.Column(db.Integer, db.ForeignKey('accomplishment.id'), nullable=True)
+    steps = db.Column(db.Text, nullable=True)
+    learned = db.Column(db.Text, nullable=True)
+    difficulties = db.Column(db.Text, nullable=True)
+    stepping_stone = db.Column(db.Text, nullable=True)
+    created = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class Skill(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    text = db.Column(db.String(300), nullable=False)
+    created = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class SkillReview(db.Model):
+    """One row per day the skills list was reviewed."""
+    id = db.Column(db.Integer, primary_key=True)
+    reviewed_on = db.Column(db.String(10), unique=True, nullable=False)   # YYYY-MM-DD
+
+
 class AppSetting(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     key = db.Column(db.String(50), unique=True, nullable=False)
@@ -2049,6 +2083,178 @@ def edit_setting(id):
     return render_template(
         'edit_setting.html', rule=rule, id=id, error=error, hint=rule_info['hint']
     )
+
+
+
+# --- CONFIDENCE BUILDER PAGE ---
+CONFIDENCE_LIMITS = {'title': 300, 'note': 1500}
+CONFIDENCE_MESSAGES = {
+    'added': ('success', 'Added.'),
+    'saved': ('success', 'Saved.'),
+    'deleted': ('success', 'Deleted.'),
+    'reviewed': ('success', 'Marked as reviewed for today.'),
+}
+CONFIDENCE_ERRORS = {
+    'empty': 'Please write something first.',
+    'long': 'That is too long. Please shorten it.',
+    'date': 'That date is not valid.',
+    'missing': 'That entry no longer exists.',
+}
+
+
+def confidence_back(anchor, msg=None, err=None):
+    url = url_for('confidence_page', msg=msg, err=err, col=anchor if err else None)
+    return redirect(f'{url}#{anchor}')
+
+
+def confidence_text(field, limit):
+    """(clean text or None, error code or None) for one form field."""
+    value = (request.form.get(field) or '').strip()
+    if len(value) > limit:
+        return None, 'long'
+    return value or None, None
+
+
+def confidence_date(field):
+    """(YYYY-MM-DD or None, error code or None); blank is fine."""
+    raw = (request.form.get(field) or '').strip()
+    if not raw:
+        return None, None
+    try:
+        return date_type.fromisoformat(raw).isoformat(), None
+    except ValueError:
+        return None, 'date'
+
+
+def review_streak(days, today):
+    """Consecutive reviewed days. Today not being done yet doesn't break it."""
+    streak, day = 0, today
+    if today.isoformat() not in days:
+        day = today - timedelta(days=1)
+    while day.isoformat() in days:
+        streak += 1
+        day -= timedelta(days=1)
+    return streak
+
+
+@app.route('/confidence')
+def confidence_page():
+    today = date_type.today()
+    review_days = {r.reviewed_on for r in SkillReview.query.all()}
+    accomplishments = sorted(
+        Accomplishment.query.all(),
+        key=lambda a: (a.achieved_on or '', a.id), reverse=True,
+    )
+    return render_template(
+        'confidence.html',
+        accomplishments=accomplishments,
+        titles={a.id: a.text for a in accomplishments},
+        notes=AccomplishmentNote.query.order_by(AccomplishmentNote.id.desc()).all(),
+        skills=Skill.query.order_by(Skill.id.desc()).all(),
+        reviewed_today=today.isoformat() in review_days,
+        last_reviewed=max(review_days) if review_days else None,
+        streak=review_streak(review_days, today),
+        today=today.isoformat(),
+        message=CONFIDENCE_MESSAGES.get(request.args.get('msg')),
+        error=CONFIDENCE_ERRORS.get(request.args.get('err')),
+        error_col=request.args.get('col'),
+    )
+
+
+@app.route('/confidence/accomplishments', methods=['POST'])
+@app.route('/confidence/accomplishments/<int:id>/edit', methods=['POST'])
+def confidence_accomplishment_save(id=None):
+    text, err = confidence_text('text', CONFIDENCE_LIMITS['title'])
+    when, date_err = confidence_date('achieved_on')
+    err = err or date_err or (None if text else 'empty')
+    if err:
+        return confidence_back('accomplishments', err=err)
+    item = db.session.get(Accomplishment, id) if id else Accomplishment()
+    if item is None:
+        return confidence_back('accomplishments', err='missing')
+    item.text, item.achieved_on = text, when
+    db.session.add(item)
+    db.session.commit()
+    return confidence_back('accomplishments', msg='saved' if id else 'added')
+
+
+@app.route('/confidence/accomplishments/<int:id>/delete', methods=['POST'])
+def confidence_accomplishment_delete(id):
+    item = db.session.get(Accomplishment, id)
+    if item:
+        # keep what was written about how it was reached; just unlink it
+        AccomplishmentNote.query.filter_by(accomplishment_id=id).update({'accomplishment_id': None})
+        db.session.delete(item)
+        db.session.commit()
+    return confidence_back('accomplishments', msg='deleted')
+
+
+@app.route('/confidence/notes', methods=['POST'])
+@app.route('/confidence/notes/<int:id>/edit', methods=['POST'])
+def confidence_note_save(id=None):
+    values, err = {}, None
+    for field in ('steps', 'learned', 'difficulties', 'stepping_stone'):
+        values[field], field_err = confidence_text(field, CONFIDENCE_LIMITS['note'])
+        err = err or field_err
+    if not err and not any(values.values()):
+        err = 'empty'
+    linked = request.form.get('accomplishment_id', type=int)
+    if linked is not None and db.session.get(Accomplishment, linked) is None:
+        linked = None
+    if err:
+        return confidence_back('how', err=err)
+    item = db.session.get(AccomplishmentNote, id) if id else AccomplishmentNote()
+    if item is None:
+        return confidence_back('how', err='missing')
+    item.accomplishment_id = linked
+    for field, value in values.items():
+        setattr(item, field, value)
+    db.session.add(item)
+    db.session.commit()
+    return confidence_back('how', msg='saved' if id else 'added')
+
+
+@app.route('/confidence/notes/<int:id>/delete', methods=['POST'])
+def confidence_note_delete(id):
+    item = db.session.get(AccomplishmentNote, id)
+    if item:
+        db.session.delete(item)
+        db.session.commit()
+    return confidence_back('how', msg='deleted')
+
+
+@app.route('/confidence/skills', methods=['POST'])
+@app.route('/confidence/skills/<int:id>/edit', methods=['POST'])
+def confidence_skill_save(id=None):
+    text, err = confidence_text('text', CONFIDENCE_LIMITS['title'])
+    err = err or (None if text else 'empty')
+    if err:
+        return confidence_back('skills', err=err)
+    item = db.session.get(Skill, id) if id else Skill()
+    if item is None:
+        return confidence_back('skills', err='missing')
+    item.text = text
+    db.session.add(item)
+    db.session.commit()
+    return confidence_back('skills', msg='saved' if id else 'added')
+
+
+@app.route('/confidence/skills/<int:id>/delete', methods=['POST'])
+def confidence_skill_delete(id):
+    item = db.session.get(Skill, id)
+    if item:
+        db.session.delete(item)
+        db.session.commit()
+    return confidence_back('skills', msg='deleted')
+
+
+@app.route('/confidence/review', methods=['POST'])
+def confidence_review():
+    today = date_type.today().isoformat()
+    if Skill.query.count() and not SkillReview.query.filter_by(reviewed_on=today).first():
+        db.session.add(SkillReview(reviewed_on=today))
+        db.session.commit()
+    return confidence_back('skills', msg='reviewed')
 
 
 if __name__ == '__main__':

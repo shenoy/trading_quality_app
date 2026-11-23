@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Confidence</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    {% include '_assets.html' %}
+</head>
+<body class="app">
+    {% include '_nav.html' %}
+
+<div class="container">
+    <div class="mb-4">
+        <h1 class="m-0">Getting out of confidence debt</h1>
+        <p class="page-sub">Shared across every account. Everything here belongs to you, not to one account.</p>
+    </div>
+
+    {% if message %}
+    <div class="alert alert-{{ message[0] }}" role="status">{{ message[1] }}</div>
+    {% endif %}
+
+    <div class="conf-grid">
+
+        <!-- 1. Accomplishments -->
+        <section class="card conf-col" id="accomplishments" aria-labelledby="h-acc">
+            <span class="conf-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4.5" cy="6" r="1.1" fill="currentColor"/><circle cx="4.5" cy="12" r="1.1" fill="currentColor"/><circle cx="4.5" cy="18" r="1.1" fill="currentColor"/></svg>
+            </span>
+            <h2 id="h-acc">List accomplishments</h2>
+            <p class="conf-help">Write down every milestone since you started, especially ones that felt &ldquo;ho-hum.&rdquo; Watch for &ldquo;yeah, but&hellip;&rdquo; thoughts that shrink them.</p>
+
+            {% if error and error_col == 'accomplishments' %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+            <form method="POST" action="/confidence/accomplishments" class="conf-form">
+                <label for="acc_text" class="form-label">Accomplishment</label>
+                <input id="acc_text" name="text" class="form-control" maxlength="300" required placeholder="e.g. Kept my stops all week">
+                <label for="acc_date" class="form-label mt-2">When <span class="text-muted fw-normal">(optional)</span></label>
+                <input id="acc_date" name="achieved_on" type="date" class="form-control" max="{{ today }}">
+                <button class="btn btn-primary mt-3">Add accomplishment</button>
+            </form>
+
+            <ul class="conf-list">
+                {% for a in accomplishments %}
+                <li class="conf-item">
+                    <div class="conf-item-text">{{ a.text }}</div>
+                    {% if a.achieved_on %}<div class="conf-meta">{{ a.achieved_on }}</div>{% endif %}
+                    <div class="conf-actions">
+                        <details class="conf-edit">
+                            <summary>Edit</summary>
+                            <form method="POST" action="/confidence/accomplishments/{{ a.id }}/edit">
+                                <input name="text" class="form-control form-control-sm mb-2" maxlength="300" required value="{{ a.text }}" aria-label="Accomplishment">
+                                <input name="achieved_on" type="date" class="form-control form-control-sm mb-2" max="{{ today }}" value="{{ a.achieved_on or '' }}" aria-label="Date">
+                                <button class="btn btn-primary btn-sm">Save</button>
+                            </form>
+                        </details>
+                        <form method="POST" action="/confidence/accomplishments/{{ a.id }}/delete" onsubmit="return confirm('Delete this accomplishment? Notes about it are kept.')">
+                            <button class="btn btn-link btn-sm conf-delete">Delete</button>
+                        </form>
+                    </div>
+                </li>
+                {% else %}
+                <li class="conf-empty">Nothing here yet. Start with the smallest one you can think of.</li>
+                {% endfor %}
+            </ul>
+        </section>
+
+        <!-- 2. How you got there -->
+        <section class="card conf-col" id="how" aria-labelledby="h-how">
+            <span class="conf-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.5 19H14a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.5"/></svg>
+            </span>
+            <h2 id="h-how">Write how you got there</h2>
+            <p class="conf-help">For each one, note the steps, what you learned, the difficulties you got through, and how it became a stepping stone.</p>
+
+            {% if error and error_col == 'how' %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+            <form method="POST" action="/confidence/notes" class="conf-form">
+                <label for="note_acc" class="form-label">Which accomplishment?</label>
+                <select id="note_acc" name="accomplishment_id" class="form-select">
+                    <option value="">Not linked to one</option>
+                    {% for a in accomplishments %}<option value="{{ a.id }}">{{ a.text }}</option>{% endfor %}
+                </select>
+                <label for="note_steps" class="form-label mt-2">The steps I took</label>
+                <textarea id="note_steps" name="steps" class="form-control" rows="2" maxlength="1500"></textarea>
+                <label for="note_learned" class="form-label mt-2">What I learned</label>
+                <textarea id="note_learned" name="learned" class="form-control" rows="2" maxlength="1500"></textarea>
+                <label for="note_diff" class="form-label mt-2">Difficulties I got through</label>
+                <textarea id="note_diff" name="difficulties" class="form-control" rows="2" maxlength="1500"></textarea>
+                <label for="note_stone" class="form-label mt-2">How it became a stepping stone</label>
+                <textarea id="note_stone" name="stepping_stone" class="form-control" rows="2" maxlength="1500"></textarea>
+                <button class="btn btn-primary mt-3">Add notes</button>
+            </form>
+
+            <ul class="conf-list">
+                {% for n in notes %}
+                <li class="conf-item">
+                    <div class="conf-item-text">{% if n.accomplishment_id and n.accomplishment_id in titles %}{{ titles[n.accomplishment_id] }}{% else %}<span class="text-muted">Not linked to an accomplishment</span>{% endif %}</div>
+                    {% for label, value in [('Steps', n.steps), ('Learned', n.learned), ('Difficulties', n.difficulties), ('Stepping stone', n.stepping_stone)] if value %}
+                    <p class="conf-note"><b>{{ label }}</b> {{ value }}</p>
+                    {% endfor %}
+                    <div class="conf-actions">
+                        <details class="conf-edit">
+                            <summary>Edit</summary>
+                            <form method="POST" action="/confidence/notes/{{ n.id }}/edit">
+                                <select name="accomplishment_id" class="form-select form-select-sm mb-2" aria-label="Accomplishment">
+                                    <option value="">Not linked to one</option>
+                                    {% for a in accomplishments %}<option value="{{ a.id }}" {% if a.id == n.accomplishment_id %}selected{% endif %}>{{ a.text }}</option>{% endfor %}
+                                </select>
+                                <textarea name="steps" class="form-control form-control-sm mb-2" rows="2" maxlength="1500" aria-label="Steps">{{ n.steps or '' }}</textarea>
+                                <textarea name="learned" class="form-control form-control-sm mb-2" rows="2" maxlength="1500" aria-label="What I learned">{{ n.learned or '' }}</textarea>
+                                <textarea name="difficulties" class="form-control form-control-sm mb-2" rows="2" maxlength="1500" aria-label="Difficulties">{{ n.difficulties or '' }}</textarea>
+                                <textarea name="stepping_stone" class="form-control form-control-sm mb-2" rows="2" maxlength="1500" aria-label="Stepping stone">{{ n.stepping_stone or '' }}</textarea>
+                                <button class="btn btn-primary btn-sm">Save</button>
+                            </form>
+                        </details>
+                        <form method="POST" action="/confidence/notes/{{ n.id }}/delete" onsubmit="return confirm('Delete these notes?')">
+                            <button class="btn btn-link btn-sm conf-delete">Delete</button>
+                        </form>
+                    </div>
+                </li>
+                {% else %}
+                <li class="conf-empty">Pick an accomplishment and write how it happened.</li>
+                {% endfor %}
+            </ul>
+        </section>
+
+        <!-- 3. Skills -->
+        <section class="card conf-col" id="skills" aria-labelledby="h-skills">
+            <span class="conf-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            </span>
+            <h2 id="h-skills">Extract your skills</h2>
+            <p class="conf-help">List the skills you take for granted, like fast, accurate decisions in a wild market, then review them at the start of each day.</p>
+
+            {% if error and error_col == 'skills' %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+            <form method="POST" action="/confidence/skills" class="conf-form">
+                <label for="skill_text" class="form-label">A skill I have</label>
+                <input id="skill_text" name="text" class="form-control" maxlength="300" required placeholder="e.g. Fast, accurate decisions">
+                <button class="btn btn-primary mt-3">Add skill</button>
+            </form>
+
+            <div class="conf-review">
+                <div class="conf-review-status">
+                    {% if reviewed_today %}
+                    <strong>Reviewed today</strong>
+                    {% else %}
+                    <strong>Start-of-day review</strong>
+                    {% endif %}
+                    <span class="conf-meta">
+                        {% if streak %}{{ streak }} day{{ '' if streak == 1 else 's' }} in a row{% elif last_reviewed %}Last reviewed {{ last_reviewed }}{% else %}Not reviewed yet{% endif %}
+                    </span>
+                </div>
+                <form method="POST" action="/confidence/review">
+                    <button class="btn btn-outline-secondary btn-sm" {% if reviewed_today or not skills %}disabled{% endif %}>{{ 'Done for today' if reviewed_today else 'I read them today' }}</button>
+                </form>
+            </div>
+
+            <ul class="conf-list">
+                {% for s in skills %}
+                <li class="conf-item">
+                    <div class="conf-item-text">{{ s.text }}</div>
+                    <div class="conf-actions">
+                        <details class="conf-edit">
+                            <summary>Edit</summary>
+                            <form method="POST" action="/confidence/skills/{{ s.id }}/edit">
+                                <input name="text" class="form-control form-control-sm mb-2" maxlength="300" required value="{{ s.text }}" aria-label="Skill">
+                                <button class="btn btn-primary btn-sm">Save</button>
+                            </form>
+                        </details>
+                        <form method="POST" action="/confidence/skills/{{ s.id }}/delete" onsubmit="return confirm('Delete this skill?')">
+                            <button class="btn btn-link btn-sm conf-delete">Delete</button>
+                        </form>
+                    </div>
+                </li>
+                {% else %}
+                <li class="conf-empty">Think of what you do without effort now that you once couldn't.</li>
+                {% endfor %}
+            </ul>
+        </section>
+    </div>
+
+    <p class="conf-tip">Do it for 5 to 10 minutes a day, not one long session. Beware perfectionism about fixing your perfectionism.</p>
+</div>
+</body>
+</html>
