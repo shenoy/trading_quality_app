@@ -137,6 +137,7 @@ class AccomplishmentNote(db.Model):
 class Skill(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     text = db.Column(db.String(300), nullable=False)
+    accomplishment_id = db.Column(db.Integer, db.ForeignKey('accomplishment.id'), nullable=True)
     created = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -385,6 +386,13 @@ def ensure_schema():
         if 'import_sheets' not in account_columns:
             db.session.execute(
                 text('ALTER TABLE account ADD COLUMN import_sheets TEXT')
+            )
+        skill_columns = {
+            row[1] for row in db.session.execute(text('PRAGMA table_info(skill)'))
+        }
+        if skill_columns and 'accomplishment_id' not in skill_columns:
+            db.session.execute(
+                text('ALTER TABLE skill ADD COLUMN accomplishment_id INTEGER')
             )
         # Emotion ratings: don't affect any score, so no re-score either.
         if 'emotions_json' not in columns:
@@ -2087,24 +2095,23 @@ def edit_setting(id):
 
 
 # --- CONFIDENCE BUILDER PAGE ---
-CONFIDENCE_LIMITS = {'title': 300, 'note': 1500}
+# One table, one row per accomplishment: how it was reached, and the skills it
+# shows. Shared by the whole app (no account_id).
+CONFIDENCE_LIMITS = {'title': 300, 'note': 1500, 'skills': 20}
+CONFIDENCE_NOTE_FIELDS = ('steps', 'learned', 'difficulties', 'stepping_stone')
 CONFIDENCE_MESSAGES = {
-    'added': ('success', 'Added.'),
-    'saved': ('success', 'Saved.'),
+    'added': ('success', 'Entry added.'),
+    'saved': ('success', 'Entry saved.'),
     'deleted': ('success', 'Deleted.'),
     'reviewed': ('success', 'Marked as reviewed for today.'),
 }
 CONFIDENCE_ERRORS = {
-    'empty': 'Please write something first.',
-    'long': 'That is too long. Please shorten it.',
+    'empty': 'Please write the accomplishment first.',
+    'long': 'Something is too long. Please shorten it.',
     'date': 'That date is not valid.',
+    'many': 'Please keep it to 20 skills per entry.',
     'missing': 'That entry no longer exists.',
 }
-
-
-def confidence_back(anchor, msg=None, err=None):
-    url = url_for('confidence_page', msg=msg, err=err, col=anchor if err else None)
-    return redirect(f'{url}#{anchor}')
 
 
 def confidence_text(field, limit):
@@ -2126,6 +2133,39 @@ def confidence_date(field):
         return None, 'date'
 
 
+def confidence_skill_lines(raw):
+    """One skill per line; blanks and repeats dropped."""
+    lines = []
+    for line in (raw or '').splitlines():
+        line = line.strip()
+        if line and line not in lines:
+            lines.append(line)
+    return lines
+
+
+def confidence_parse():
+    """Reads the entry form. Returns (values, error code or None)."""
+    values, err = {}, None
+    values['text'], err = confidence_text('text', CONFIDENCE_LIMITS['title'])
+    values['achieved_on'], date_err = confidence_date('achieved_on')
+    for field in CONFIDENCE_NOTE_FIELDS:
+        values[field], field_err = confidence_text(field, CONFIDENCE_LIMITS['note'])
+        err = err or field_err
+    values['skills'] = confidence_skill_lines(request.form.get('skills'))
+    if len(values['skills']) > CONFIDENCE_LIMITS['skills']:
+        err = err or 'many'
+    if any(len(s) > CONFIDENCE_LIMITS['title'] for s in values['skills']):
+        err = err or 'long'
+    err = err or date_err or (None if values['text'] else 'empty')
+    return values, err
+
+
+def confidence_form_values():
+    """The raw form, so nothing typed is lost when there is a mistake to fix."""
+    names = ('text', 'achieved_on', 'skills') + CONFIDENCE_NOTE_FIELDS
+    return {name: request.form.get(name, '') for name in names}
+
+
 def review_streak(days, today):
     """Consecutive reviewed days. Today not being done yet doesn't break it."""
     streak, day = 0, today
@@ -2137,106 +2177,127 @@ def review_streak(days, today):
     return streak
 
 
-@app.route('/confidence')
-def confidence_page():
+def render_confidence(error=None, form=None, open_add=False, edit_id=None):
     today = date_type.today()
     review_days = {r.reviewed_on for r in SkillReview.query.all()}
-    accomplishments = sorted(
-        Accomplishment.query.all(),
-        key=lambda a: (a.achieved_on or '', a.id), reverse=True,
-    )
+    notes_by, skills_by = {}, {}
+    for note in AccomplishmentNote.query.order_by(AccomplishmentNote.id).all():
+        notes_by.setdefault(note.accomplishment_id, []).append(note)
+    all_skills = Skill.query.order_by(Skill.id).all()
+    for skill in all_skills:
+        skills_by.setdefault(skill.accomplishment_id, []).append(skill)
+    rows = []
+    for acc in sorted(Accomplishment.query.all(),
+                      key=lambda a: (a.achieved_on or '', a.id), reverse=True):
+        notes = notes_by.get(acc.id, [])
+        skills = skills_by.get(acc.id, [])
+        first = notes[0] if notes else None
+        rows.append({
+            'acc': acc, 'notes': notes, 'skills': skills,
+            # what the edit form starts with
+            'form': {
+                'text': acc.text, 'achieved_on': acc.achieved_on or '',
+                'steps': first.steps or '' if first else '',
+                'learned': first.learned or '' if first else '',
+                'difficulties': first.difficulties or '' if first else '',
+                'stepping_stone': first.stepping_stone or '' if first else '',
+                'skills': '\n'.join(s.text for s in skills),
+            },
+        })
     return render_template(
         'confidence.html',
-        accomplishments=accomplishments,
-        titles={a.id: a.text for a in accomplishments},
-        notes=AccomplishmentNote.query.order_by(AccomplishmentNote.id.desc()).all(),
-        skills=Skill.query.order_by(Skill.id.desc()).all(),
+        rows=rows,
+        orphan_notes=notes_by.get(None, []),
+        orphan_skills=skills_by.get(None, []),
+        skill_count=len(all_skills),
         reviewed_today=today.isoformat() in review_days,
         last_reviewed=max(review_days) if review_days else None,
         streak=review_streak(review_days, today),
         today=today.isoformat(),
         message=CONFIDENCE_MESSAGES.get(request.args.get('msg')),
-        error=CONFIDENCE_ERRORS.get(request.args.get('err')),
-        error_col=request.args.get('col'),
+        error=CONFIDENCE_ERRORS.get(error or request.args.get('err')),
+        form=form or {},
+        open_add=open_add,
+        edit_id=edit_id,
     )
 
 
-@app.route('/confidence/accomplishments', methods=['POST'])
-@app.route('/confidence/accomplishments/<int:id>/edit', methods=['POST'])
-def confidence_accomplishment_save(id=None):
-    text, err = confidence_text('text', CONFIDENCE_LIMITS['title'])
-    when, date_err = confidence_date('achieved_on')
-    err = err or date_err or (None if text else 'empty')
+@app.route('/confidence')
+def confidence_page():
+    return render_confidence()
+
+
+@app.route('/confidence/entries', methods=['POST'])
+def confidence_entry_add():
+    values, err = confidence_parse()
     if err:
-        return confidence_back('accomplishments', err=err)
-    item = db.session.get(Accomplishment, id) if id else Accomplishment()
-    if item is None:
-        return confidence_back('accomplishments', err='missing')
-    item.text, item.achieved_on = text, when
-    db.session.add(item)
+        return render_confidence(error=err, form=confidence_form_values(), open_add=True)
+    entry = Accomplishment(text=values['text'], achieved_on=values['achieved_on'])
+    db.session.add(entry)
+    db.session.flush()
+    if any(values[f] for f in CONFIDENCE_NOTE_FIELDS):
+        db.session.add(AccomplishmentNote(
+            accomplishment_id=entry.id, **{f: values[f] for f in CONFIDENCE_NOTE_FIELDS}
+        ))
+    for skill in values['skills']:
+        db.session.add(Skill(text=skill, accomplishment_id=entry.id))
     db.session.commit()
-    return confidence_back('accomplishments', msg='saved' if id else 'added')
+    return redirect(url_for('confidence_page', msg='added'))
 
 
-@app.route('/confidence/accomplishments/<int:id>/delete', methods=['POST'])
-def confidence_accomplishment_delete(id):
-    item = db.session.get(Accomplishment, id)
-    if item:
-        # keep what was written about how it was reached; just unlink it
-        AccomplishmentNote.query.filter_by(accomplishment_id=id).update({'accomplishment_id': None})
-        db.session.delete(item)
+@app.route('/confidence/entries/<int:id>/edit', methods=['POST'])
+def confidence_entry_edit(id):
+    entry = db.session.get(Accomplishment, id)
+    if entry is None:
+        return redirect(url_for('confidence_page', err='missing'))
+    values, err = confidence_parse()
+    if err:
+        return render_confidence(error=err, form=confidence_form_values(), edit_id=id)
+    entry.text, entry.achieved_on = values['text'], values['achieved_on']
+    # the form edits the entry's first note; any older extra notes are left alone
+    note = (AccomplishmentNote.query.filter_by(accomplishment_id=id)
+            .order_by(AccomplishmentNote.id).first())
+    if any(values[f] for f in CONFIDENCE_NOTE_FIELDS):
+        if note is None:
+            note = AccomplishmentNote(accomplishment_id=id)
+            db.session.add(note)
+        for field in CONFIDENCE_NOTE_FIELDS:
+            setattr(note, field, values[field])
+    elif note is not None:
+        db.session.delete(note)
+    # skills: keep the ones still listed, drop the ones removed, add the new ones
+    current = Skill.query.filter_by(accomplishment_id=id).all()
+    for skill in current:
+        if skill.text not in values['skills']:
+            db.session.delete(skill)
+    have = {skill.text for skill in current}
+    for text_value in values['skills']:
+        if text_value not in have:
+            db.session.add(Skill(text=text_value, accomplishment_id=id))
+    db.session.commit()
+    return redirect(url_for('confidence_page', msg='saved'))
+
+
+@app.route('/confidence/entries/<int:id>/delete', methods=['POST'])
+def confidence_entry_delete(id):
+    entry = db.session.get(Accomplishment, id)
+    if entry:
+        AccomplishmentNote.query.filter_by(accomplishment_id=id).delete()
+        Skill.query.filter_by(accomplishment_id=id).delete()
+        db.session.delete(entry)
         db.session.commit()
-    return confidence_back('accomplishments', msg='deleted')
+    return redirect(url_for('confidence_page', msg='deleted'))
 
 
-@app.route('/confidence/notes', methods=['POST'])
-@app.route('/confidence/notes/<int:id>/edit', methods=['POST'])
-def confidence_note_save(id=None):
-    values, err = {}, None
-    for field in ('steps', 'learned', 'difficulties', 'stepping_stone'):
-        values[field], field_err = confidence_text(field, CONFIDENCE_LIMITS['note'])
-        err = err or field_err
-    if not err and not any(values.values()):
-        err = 'empty'
-    linked = request.form.get('accomplishment_id', type=int)
-    if linked is not None and db.session.get(Accomplishment, linked) is None:
-        linked = None
-    if err:
-        return confidence_back('how', err=err)
-    item = db.session.get(AccomplishmentNote, id) if id else AccomplishmentNote()
-    if item is None:
-        return confidence_back('how', err='missing')
-    item.accomplishment_id = linked
-    for field, value in values.items():
-        setattr(item, field, value)
-    db.session.add(item)
-    db.session.commit()
-    return confidence_back('how', msg='saved' if id else 'added')
-
-
+# Notes and skills saved by the earlier version of this page, before they were
+# tied to an accomplishment, still show up (as their own rows) and can be removed.
 @app.route('/confidence/notes/<int:id>/delete', methods=['POST'])
 def confidence_note_delete(id):
     item = db.session.get(AccomplishmentNote, id)
     if item:
         db.session.delete(item)
         db.session.commit()
-    return confidence_back('how', msg='deleted')
-
-
-@app.route('/confidence/skills', methods=['POST'])
-@app.route('/confidence/skills/<int:id>/edit', methods=['POST'])
-def confidence_skill_save(id=None):
-    text, err = confidence_text('text', CONFIDENCE_LIMITS['title'])
-    err = err or (None if text else 'empty')
-    if err:
-        return confidence_back('skills', err=err)
-    item = db.session.get(Skill, id) if id else Skill()
-    if item is None:
-        return confidence_back('skills', err='missing')
-    item.text = text
-    db.session.add(item)
-    db.session.commit()
-    return confidence_back('skills', msg='saved' if id else 'added')
+    return redirect(url_for('confidence_page', msg='deleted'))
 
 
 @app.route('/confidence/skills/<int:id>/delete', methods=['POST'])
@@ -2245,7 +2306,7 @@ def confidence_skill_delete(id):
     if item:
         db.session.delete(item)
         db.session.commit()
-    return confidence_back('skills', msg='deleted')
+    return redirect(url_for('confidence_page', msg='deleted'))
 
 
 @app.route('/confidence/review', methods=['POST'])
@@ -2254,7 +2315,7 @@ def confidence_review():
     if Skill.query.count() and not SkillReview.query.filter_by(reviewed_on=today).first():
         db.session.add(SkillReview(reviewed_on=today))
         db.session.commit()
-    return confidence_back('skills', msg='reviewed')
+    return redirect(url_for('confidence_page', msg='reviewed'))
 
 
 if __name__ == '__main__':

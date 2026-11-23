@@ -1,3 +1,35 @@
+{# One entry = one table row: accomplishment -> how I got there -> skills #}
+{% macro entry_form(action, v, label, today, error=None) %}
+<form method="POST" action="{{ action }}" class="conf-form">
+    {% if error %}<div class="alert alert-danger py-2 mb-3" role="alert">{{ error }}</div>{% endif %}
+    <div class="conf-formgrid">
+        <div>
+            <label class="form-label">Accomplishment</label>
+            <input name="text" class="form-control" maxlength="300" required value="{{ v.get('text', '') }}" placeholder="e.g. Kept my stops all week">
+            <label class="form-label mt-2">When <span class="text-muted fw-normal">(optional)</span></label>
+            <input name="achieved_on" type="date" class="form-control" max="{{ today }}" value="{{ v.get('achieved_on', '') }}">
+        </div>
+        <div>
+            <label class="form-label">The steps I took</label>
+            <textarea name="steps" class="form-control" rows="2" maxlength="1500">{{ v.get('steps', '') }}</textarea>
+            <label class="form-label mt-2">What I learned</label>
+            <textarea name="learned" class="form-control" rows="2" maxlength="1500">{{ v.get('learned', '') }}</textarea>
+            <label class="form-label mt-2">Difficulties I got through</label>
+            <textarea name="difficulties" class="form-control" rows="2" maxlength="1500">{{ v.get('difficulties', '') }}</textarea>
+            <label class="form-label mt-2">How it became a stepping stone</label>
+            <textarea name="stepping_stone" class="form-control" rows="2" maxlength="1500">{{ v.get('stepping_stone', '') }}</textarea>
+        </div>
+        <div>
+            <label class="form-label">Skills this shows <span class="text-muted fw-normal">(one per line)</span></label>
+            <textarea name="skills" class="form-control conf-skills-input" rows="6" placeholder="e.g. Fast, accurate decisions">{{ v.get('skills', '') }}</textarea>
+        </div>
+    </div>
+    <div class="d-flex gap-2 mt-3">
+        <button class="btn btn-primary">{{ label }}</button>
+        <button type="button" class="btn btn-outline-secondary" data-cancel>Cancel</button>
+    </div>
+</form>
+{% endmacro %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -11,174 +43,153 @@
     {% include '_nav.html' %}
 
 <div class="container">
-    <div class="mb-4">
-        <h1 class="m-0">Getting out of confidence debt</h1>
-        <p class="page-sub">Shared across every account. Everything here belongs to you, not to one account.</p>
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
+        <div>
+            <h1 class="m-0">Getting out of confidence debt</h1>
+            <p class="page-sub">Shared across every account. Each row connects what you achieved, how you got there, and the skills it shows.</p>
+        </div>
+        <button type="button" class="btn btn-primary" id="addToggle" aria-expanded="{{ 'true' if open_add else 'false' }}" aria-controls="addPanel">Add entry</button>
     </div>
 
     {% if message %}
     <div class="alert alert-{{ message[0] }}" role="status">{{ message[1] }}</div>
     {% endif %}
+    {% if error and not open_add and not edit_id %}
+    <div class="alert alert-danger" role="alert">{{ error }}</div>
+    {% endif %}
 
-    <div class="conf-grid">
+    <div class="card conf-panel mb-3" id="addPanel" {% if not open_add %}hidden{% endif %}>
+        <h2 class="conf-panel-title">New entry</h2>
+        <p class="conf-help">Write down a milestone, even one that felt &ldquo;ho-hum.&rdquo; Watch for &ldquo;yeah, but&hellip;&rdquo; thoughts that shrink it. Then note how you got there and the skills you took for granted.</p>
+        {{ entry_form('/confidence/entries', form if open_add else {}, 'Add entry', today, error if open_add else None) }}
+    </div>
 
-        <!-- 1. Accomplishments -->
-        <section class="card conf-col" id="accomplishments" aria-labelledby="h-acc">
-            <span class="conf-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4.5" cy="6" r="1.1" fill="currentColor"/><circle cx="4.5" cy="12" r="1.1" fill="currentColor"/><circle cx="4.5" cy="18" r="1.1" fill="currentColor"/></svg>
+    <div class="card conf-review mb-3">
+        <div class="conf-review-status">
+            <strong>{{ 'Reviewed today' if reviewed_today else 'Start-of-day review' }}</strong>
+            <span class="conf-meta">
+                {% if skill_count == 0 %}Add skills to your entries, then read them each morning
+                {% elif streak %}{{ streak }} day{{ '' if streak == 1 else 's' }} in a row{% elif last_reviewed %}Last reviewed {{ last_reviewed }}{% else %}Not reviewed yet{% endif %}
             </span>
-            <h2 id="h-acc">List accomplishments</h2>
-            <p class="conf-help">Write down every milestone since you started, especially ones that felt &ldquo;ho-hum.&rdquo; Watch for &ldquo;yeah, but&hellip;&rdquo; thoughts that shrink them.</p>
+        </div>
+        <form method="POST" action="/confidence/review" class="m-0">
+            <button class="btn btn-outline-secondary btn-sm" {% if reviewed_today or not skill_count %}disabled{% endif %}>{{ 'Done for today' if reviewed_today else 'I read my skills today' }}</button>
+        </form>
+    </div>
 
-            {% if error and error_col == 'accomplishments' %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
-            <form method="POST" action="/confidence/accomplishments" class="conf-form">
-                <label for="acc_text" class="form-label">Accomplishment</label>
-                <input id="acc_text" name="text" class="form-control" maxlength="300" required placeholder="e.g. Kept my stops all week">
-                <label for="acc_date" class="form-label mt-2">When <span class="text-muted fw-normal">(optional)</span></label>
-                <input id="acc_date" name="achieved_on" type="date" class="form-control" max="{{ today }}">
-                <button class="btn btn-primary mt-3">Add accomplishment</button>
-            </form>
-
-            <ul class="conf-list">
-                {% for a in accomplishments %}
-                <li class="conf-item">
-                    <div class="conf-item-text">{{ a.text }}</div>
-                    {% if a.achieved_on %}<div class="conf-meta">{{ a.achieved_on }}</div>{% endif %}
-                    <div class="conf-actions">
-                        <details class="conf-edit">
-                            <summary>Edit</summary>
-                            <form method="POST" action="/confidence/accomplishments/{{ a.id }}/edit">
-                                <input name="text" class="form-control form-control-sm mb-2" maxlength="300" required value="{{ a.text }}" aria-label="Accomplishment">
-                                <input name="achieved_on" type="date" class="form-control form-control-sm mb-2" max="{{ today }}" value="{{ a.achieved_on or '' }}" aria-label="Date">
-                                <button class="btn btn-primary btn-sm">Save</button>
-                            </form>
-                        </details>
-                        <form method="POST" action="/confidence/accomplishments/{{ a.id }}/delete" onsubmit="return confirm('Delete this accomplishment? Notes about it are kept.')">
+    <div class="card conf-tablecard">
+        <table class="table conf-table align-top mb-0">
+            <thead>
+                <tr>
+                    <th scope="col" class="conf-th"><span class="conf-step">1</span> Accomplishment</th>
+                    <th scope="col" class="conf-th"><span class="conf-step">2</span> How I got there</th>
+                    <th scope="col" class="conf-th"><span class="conf-step">3</span> Skills</th>
+                    <th scope="col" class="conf-th-actions"><span class="visually-hidden">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                {% set a = row.acc %}
+                <tr class="conf-row">
+                    <td class="conf-link" data-label="Accomplishment">
+                        <div class="conf-item-text">{{ a.text }}</div>
+                        {% if a.achieved_on %}<div class="conf-meta">{{ a.achieved_on }}</div>{% endif %}
+                    </td>
+                    <td class="conf-link" data-label="How I got there">
+                        {% for n in row.notes %}
+                        <div class="conf-notegroup">
+                            {% for label, value in [('Steps', n.steps), ('Learned', n.learned), ('Difficulties', n.difficulties), ('Stepping stone', n.stepping_stone)] if value %}
+                            <p class="conf-note"><b>{{ label }}</b> {{ value }}</p>
+                            {% endfor %}
+                        </div>
+                        {% else %}<span class="text-muted">&mdash;</span>{% endfor %}
+                    </td>
+                    <td data-label="Skills">
+                        {% if row.skills %}
+                        <ul class="conf-skilllist">{% for s in row.skills %}<li>{{ s.text }}</li>{% endfor %}</ul>
+                        {% else %}<span class="text-muted">&mdash;</span>{% endif %}
+                    </td>
+                    <td class="conf-actions-cell">
+                        <button type="button" class="btn btn-link btn-sm conf-editbtn" data-edit="{{ a.id }}">Edit</button>
+                        <form method="POST" action="/confidence/entries/{{ a.id }}/delete" onsubmit="return confirm('Delete this row, including its notes and skills?')" class="d-inline">
                             <button class="btn btn-link btn-sm conf-delete">Delete</button>
                         </form>
-                    </div>
-                </li>
-                {% else %}
-                <li class="conf-empty">Nothing here yet. Start with the smallest one you can think of.</li>
+                    </td>
+                </tr>
+                <tr class="conf-edit-row" id="edit-{{ a.id }}" {% if edit_id != a.id %}hidden{% endif %}>
+                    <td colspan="4">
+                        {{ entry_form('/confidence/entries/' ~ a.id ~ '/edit', form if edit_id == a.id else row.form, 'Save changes', today, error if edit_id == a.id else None) }}
+                    </td>
+                </tr>
                 {% endfor %}
-            </ul>
-        </section>
 
-        <!-- 2. How you got there -->
-        <section class="card conf-col" id="how" aria-labelledby="h-how">
-            <span class="conf-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.5 19H14a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.5"/></svg>
-            </span>
-            <h2 id="h-how">Write how you got there</h2>
-            <p class="conf-help">For each one, note the steps, what you learned, the difficulties you got through, and how it became a stepping stone.</p>
-
-            {% if error and error_col == 'how' %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
-            <form method="POST" action="/confidence/notes" class="conf-form">
-                <label for="note_acc" class="form-label">Which accomplishment?</label>
-                <select id="note_acc" name="accomplishment_id" class="form-select">
-                    <option value="">Not linked to one</option>
-                    {% for a in accomplishments %}<option value="{{ a.id }}">{{ a.text }}</option>{% endfor %}
-                </select>
-                <label for="note_steps" class="form-label mt-2">The steps I took</label>
-                <textarea id="note_steps" name="steps" class="form-control" rows="2" maxlength="1500"></textarea>
-                <label for="note_learned" class="form-label mt-2">What I learned</label>
-                <textarea id="note_learned" name="learned" class="form-control" rows="2" maxlength="1500"></textarea>
-                <label for="note_diff" class="form-label mt-2">Difficulties I got through</label>
-                <textarea id="note_diff" name="difficulties" class="form-control" rows="2" maxlength="1500"></textarea>
-                <label for="note_stone" class="form-label mt-2">How it became a stepping stone</label>
-                <textarea id="note_stone" name="stepping_stone" class="form-control" rows="2" maxlength="1500"></textarea>
-                <button class="btn btn-primary mt-3">Add notes</button>
-            </form>
-
-            <ul class="conf-list">
-                {% for n in notes %}
-                <li class="conf-item">
-                    <div class="conf-item-text">{% if n.accomplishment_id and n.accomplishment_id in titles %}{{ titles[n.accomplishment_id] }}{% else %}<span class="text-muted">Not linked to an accomplishment</span>{% endif %}</div>
-                    {% for label, value in [('Steps', n.steps), ('Learned', n.learned), ('Difficulties', n.difficulties), ('Stepping stone', n.stepping_stone)] if value %}
-                    <p class="conf-note"><b>{{ label }}</b> {{ value }}</p>
-                    {% endfor %}
-                    <div class="conf-actions">
-                        <details class="conf-edit">
-                            <summary>Edit</summary>
-                            <form method="POST" action="/confidence/notes/{{ n.id }}/edit">
-                                <select name="accomplishment_id" class="form-select form-select-sm mb-2" aria-label="Accomplishment">
-                                    <option value="">Not linked to one</option>
-                                    {% for a in accomplishments %}<option value="{{ a.id }}" {% if a.id == n.accomplishment_id %}selected{% endif %}>{{ a.text }}</option>{% endfor %}
-                                </select>
-                                <textarea name="steps" class="form-control form-control-sm mb-2" rows="2" maxlength="1500" aria-label="Steps">{{ n.steps or '' }}</textarea>
-                                <textarea name="learned" class="form-control form-control-sm mb-2" rows="2" maxlength="1500" aria-label="What I learned">{{ n.learned or '' }}</textarea>
-                                <textarea name="difficulties" class="form-control form-control-sm mb-2" rows="2" maxlength="1500" aria-label="Difficulties">{{ n.difficulties or '' }}</textarea>
-                                <textarea name="stepping_stone" class="form-control form-control-sm mb-2" rows="2" maxlength="1500" aria-label="Stepping stone">{{ n.stepping_stone or '' }}</textarea>
-                                <button class="btn btn-primary btn-sm">Save</button>
-                            </form>
-                        </details>
-                        <form method="POST" action="/confidence/notes/{{ n.id }}/delete" onsubmit="return confirm('Delete these notes?')">
+                {% for n in orphan_notes %}
+                <tr class="conf-row">
+                    <td class="conf-link" data-label="Accomplishment"><span class="text-muted">Not linked to an accomplishment</span></td>
+                    <td class="conf-link" data-label="How I got there">
+                        {% for label, value in [('Steps', n.steps), ('Learned', n.learned), ('Difficulties', n.difficulties), ('Stepping stone', n.stepping_stone)] if value %}
+                        <p class="conf-note"><b>{{ label }}</b> {{ value }}</p>
+                        {% endfor %}
+                    </td>
+                    <td data-label="Skills"><span class="text-muted">&mdash;</span></td>
+                    <td class="conf-actions-cell">
+                        <form method="POST" action="/confidence/notes/{{ n.id }}/delete" onsubmit="return confirm('Delete these notes?')" class="d-inline">
                             <button class="btn btn-link btn-sm conf-delete">Delete</button>
                         </form>
-                    </div>
-                </li>
-                {% else %}
-                <li class="conf-empty">Pick an accomplishment and write how it happened.</li>
+                    </td>
+                </tr>
                 {% endfor %}
-            </ul>
-        </section>
-
-        <!-- 3. Skills -->
-        <section class="card conf-col" id="skills" aria-labelledby="h-skills">
-            <span class="conf-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
-            </span>
-            <h2 id="h-skills">Extract your skills</h2>
-            <p class="conf-help">List the skills you take for granted, like fast, accurate decisions in a wild market, then review them at the start of each day.</p>
-
-            {% if error and error_col == 'skills' %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
-            <form method="POST" action="/confidence/skills" class="conf-form">
-                <label for="skill_text" class="form-label">A skill I have</label>
-                <input id="skill_text" name="text" class="form-control" maxlength="300" required placeholder="e.g. Fast, accurate decisions">
-                <button class="btn btn-primary mt-3">Add skill</button>
-            </form>
-
-            <div class="conf-review">
-                <div class="conf-review-status">
-                    {% if reviewed_today %}
-                    <strong>Reviewed today</strong>
-                    {% else %}
-                    <strong>Start-of-day review</strong>
-                    {% endif %}
-                    <span class="conf-meta">
-                        {% if streak %}{{ streak }} day{{ '' if streak == 1 else 's' }} in a row{% elif last_reviewed %}Last reviewed {{ last_reviewed }}{% else %}Not reviewed yet{% endif %}
-                    </span>
-                </div>
-                <form method="POST" action="/confidence/review">
-                    <button class="btn btn-outline-secondary btn-sm" {% if reviewed_today or not skills %}disabled{% endif %}>{{ 'Done for today' if reviewed_today else 'I read them today' }}</button>
-                </form>
-            </div>
-
-            <ul class="conf-list">
-                {% for s in skills %}
-                <li class="conf-item">
-                    <div class="conf-item-text">{{ s.text }}</div>
-                    <div class="conf-actions">
-                        <details class="conf-edit">
-                            <summary>Edit</summary>
-                            <form method="POST" action="/confidence/skills/{{ s.id }}/edit">
-                                <input name="text" class="form-control form-control-sm mb-2" maxlength="300" required value="{{ s.text }}" aria-label="Skill">
-                                <button class="btn btn-primary btn-sm">Save</button>
-                            </form>
-                        </details>
-                        <form method="POST" action="/confidence/skills/{{ s.id }}/delete" onsubmit="return confirm('Delete this skill?')">
+                {% for s in orphan_skills %}
+                <tr class="conf-row">
+                    <td class="conf-link" data-label="Accomplishment"><span class="text-muted">Not linked to an accomplishment</span></td>
+                    <td class="conf-link" data-label="How I got there"><span class="text-muted">&mdash;</span></td>
+                    <td data-label="Skills"><ul class="conf-skilllist"><li>{{ s.text }}</li></ul></td>
+                    <td class="conf-actions-cell">
+                        <form method="POST" action="/confidence/skills/{{ s.id }}/delete" onsubmit="return confirm('Delete this skill?')" class="d-inline">
                             <button class="btn btn-link btn-sm conf-delete">Delete</button>
                         </form>
-                    </div>
-                </li>
-                {% else %}
-                <li class="conf-empty">Think of what you do without effort now that you once couldn't.</li>
+                    </td>
+                </tr>
                 {% endfor %}
-            </ul>
-        </section>
+
+                {% if not rows and not orphan_notes and not orphan_skills %}
+                <tr><td colspan="4" class="conf-empty">Nothing here yet. Press &ldquo;Add entry&rdquo; and start with the smallest accomplishment you can think of.</td></tr>
+                {% endif %}
+            </tbody>
+        </table>
     </div>
 
     <p class="conf-tip">Do it for 5 to 10 minutes a day, not one long session. Beware perfectionism about fixing your perfectionism.</p>
 </div>
+
+<script>
+(function () {
+    var panel = document.getElementById('addPanel');
+    var toggle = document.getElementById('addToggle');
+    function setAdd(open) {
+        panel.hidden = !open;
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) { var first = panel.querySelector('input[name=text]'); if (first) first.focus(); }
+    }
+    toggle.addEventListener('click', function () { setAdd(panel.hidden); });
+    panel.querySelector('[data-cancel]').addEventListener('click', function () { setAdd(false); });
+
+    document.querySelectorAll('[data-edit]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var row = document.getElementById('edit-' + button.dataset.edit);
+            row.hidden = !row.hidden;
+            if (!row.hidden) row.querySelector('input[name=text]').focus();
+        });
+    });
+    document.querySelectorAll('.conf-edit-row [data-cancel]').forEach(function (button) {
+        button.addEventListener('click', function () { button.closest('.conf-edit-row').hidden = true; });
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        if (!panel.hidden) setAdd(false);
+        document.querySelectorAll('.conf-edit-row:not([hidden])').forEach(function (row) { row.hidden = true; });
+    });
+})();
+</script>
 </body>
 </html>

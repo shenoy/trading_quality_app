@@ -349,6 +349,7 @@ h5 { font-size: 1.0625rem; font-weight: 600; }
 }
 .form-control:focus,
 .form-select:focus {
+    background-color: var(--tt-surface);
     border-color: var(--tt-accent);
     box-shadow: 0 0 0 3px rgba(11, 85, 99, 0.18);
 }
@@ -521,62 +522,113 @@ details.emo { margin-bottom: 0.5rem; }
 }
 
 /* ---------- Confidence builder ---------- */
-.conf-grid {
+.conf-panel { padding: 1.5rem; }
+.conf-panel-title { margin: 0 0 0.25rem; font-size: 1.15rem; }
+.conf-help { margin: 0 0 1rem; color: var(--tt-ink-2); font-size: 0.9rem; }
+.conf-formgrid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1rem;
-    align-items: start;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 1.25rem;
 }
-@media (max-width: 991.98px) { .conf-grid { grid-template-columns: 1fr; } }
-.conf-col { padding: 1.5rem; scroll-margin-top: 4.5rem; }
-.conf-col h2 { margin: 1rem 0 0.35rem; font-size: 1.25rem; }
-.conf-icon {
-    display: grid;
-    width: 48px;
-    height: 48px;
+@media (max-width: 991.98px) { .conf-formgrid { grid-template-columns: 1fr; } }
+.conf-skills-input { min-height: 11rem; }
+
+.conf-review {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1.25rem;
+}
+.conf-review-status { display: flex; flex-direction: column; line-height: 1.3; }
+.conf-meta { color: var(--tt-ink-3); font-size: 0.8rem; }
+
+/* The table: accomplishment -> how I got there -> skills, joined by arrows */
+.conf-tablecard { overflow: visible; }
+.conf-table { --bs-table-bg: transparent; table-layout: fixed; }
+.conf-table th, .conf-table td { padding: 1rem 1.25rem; }
+.conf-table thead th { background: var(--tt-wash); }
+.conf-table thead th:first-child { border-top-left-radius: calc(var(--tt-radius-card) - 1px); }
+.conf-table thead th:last-child { border-top-right-radius: calc(var(--tt-radius-card) - 1px); }
+.conf-table th:nth-child(1), .conf-table td:nth-child(1) { width: 24%; }
+.conf-table th:nth-child(2), .conf-table td:nth-child(2) { width: 38%; }
+.conf-table th:nth-child(3), .conf-table td:nth-child(3) { width: 26%; }
+.conf-table th:nth-child(4), .conf-table td:nth-child(4) { width: 12%; }
+.conf-step {
+    display: inline-grid;
+    width: 1.35rem;
+    height: 1.35rem;
+    margin-right: 0.35rem;
     place-items: center;
     border-radius: 50%;
     background: var(--tt-accent);
     color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
 }
-.conf-help { margin: 0 0 1rem; color: var(--tt-ink-2); font-size: 0.9rem; }
-.conf-form { padding-bottom: 1.25rem; border-bottom: 1px solid var(--tt-line-soft); }
-.conf-list { margin: 0; padding: 0; list-style: none; }
-.conf-item { padding: 0.9rem 0; border-bottom: 1px solid var(--tt-line-soft); }
-.conf-item:last-child { border-bottom: 0; }
-.conf-item-text { font-weight: 500; overflow-wrap: anywhere; }
-.conf-meta { color: var(--tt-ink-3); font-size: 0.8rem; }
-.conf-note { margin: 0.35rem 0 0; font-size: 0.875rem; overflow-wrap: anywhere; white-space: pre-line; }
+.conf-link, .conf-th:not(:nth-child(3)) { position: relative; }
+.conf-link::after, .conf-th:nth-child(1)::after, .conf-th:nth-child(2)::after {
+    content: "\203A";
+    position: absolute;
+    top: 50%;
+    right: -0.7rem;
+    z-index: 2;
+    display: grid;
+    width: 1.4rem;
+    height: 1.4rem;
+    place-items: center;
+    transform: translateY(-50%);
+    border: 1px solid var(--tt-line);
+    border-radius: 50%;
+    background: var(--tt-surface);
+    color: var(--tt-accent);
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1;
+}
+.conf-row td { border-bottom: 1px solid var(--tt-line-soft); }
+.conf-item-text { font-weight: 600; overflow-wrap: anywhere; }
+.conf-notegroup + .conf-notegroup { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--tt-line); }
+.conf-note { margin: 0 0 0.4rem; font-size: 0.875rem; overflow-wrap: anywhere; white-space: pre-line; }
+.conf-note:last-child { margin-bottom: 0; }
 .conf-note b { display: block; color: var(--tt-ink-3); font-size: 0.75rem; font-weight: 600; }
-.conf-empty { padding: 1rem 0; color: var(--tt-ink-3); font-size: 0.9rem; }
-.conf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; margin-top: 0.4rem; }
-.conf-actions form { margin: 0; }
-.conf-edit { flex-basis: 100%; order: 3; }
-.conf-edit > summary {
-    display: inline-block;
+.conf-skilllist { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
+.conf-skilllist li {
+    padding: 0.2rem 0.65rem;
+    border-radius: 999px;
+    background: var(--tt-accent-soft);
     color: var(--tt-accent);
     font-size: 0.8rem;
     font-weight: 500;
-    cursor: pointer;
+    overflow-wrap: anywhere;
 }
-.conf-edit[open] > summary { margin-bottom: 0.5rem; }
-.conf-actions .conf-edit:not([open]) { flex-basis: auto; order: 0; }
-.conf-delete { padding: 0; color: var(--tt-loss); font-size: 0.8rem; text-decoration: none; }
+.conf-actions-cell { white-space: nowrap; text-align: right; }
+.conf-editbtn { padding: 0 0.4rem; color: var(--tt-accent); font-size: 0.85rem; text-decoration: none; }
+.conf-editbtn:hover { text-decoration: underline; }
+.conf-delete { padding: 0 0.4rem; color: var(--tt-loss); font-size: 0.85rem; text-decoration: none; }
 .conf-delete:hover { text-decoration: underline; color: var(--tt-loss); }
-.conf-review {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin: 1rem 0 0.25rem;
-    padding: 0.75rem 1rem;
-    border-radius: var(--tt-radius-control);
-    background: var(--tt-accent-soft);
-}
-.conf-review-status { display: flex; flex-direction: column; line-height: 1.3; }
-.conf-tip {
-    margin: 1.5rem 0 0;
-    text-align: center;
-    color: var(--tt-ink-2);
-    font-style: italic;
+.conf-edit-row td { padding: 1.25rem; background: var(--tt-wash); border-bottom: 1px solid var(--tt-line); }
+.conf-empty { padding: 2rem 1.25rem !important; color: var(--tt-ink-3); text-align: center; }
+.conf-tip { margin: 1.5rem 0 0; text-align: center; color: var(--tt-ink-2); font-style: italic; }
+
+/* Phones: each row becomes a stacked card, labelled by column */
+@media (max-width: 767.98px) {
+    .conf-table, .conf-table tbody { display: block; }
+    .conf-table thead { display: none; }
+    .conf-table tr.conf-row { display: block; border-bottom: 1px solid var(--tt-line); }
+    .conf-table tr.conf-row td { display: block; width: auto !important; padding: 0.6rem 1.25rem; border: 0; }
+    .conf-table tr.conf-row td::before {
+        content: attr(data-label);
+        display: block;
+        margin-bottom: 0.15rem;
+        color: var(--tt-ink-3);
+        font-size: 0.72rem;
+        font-weight: 600;
+    }
+    .conf-table tr.conf-row td.conf-actions-cell::before { display: none; }
+    .conf-link::after { display: none; }
+    .conf-actions-cell { text-align: left; }
+    .conf-table tr.conf-edit-row:not([hidden]) { display: block; }
+    .conf-table tr.conf-edit-row td { display: block; width: auto !important; }
 }
