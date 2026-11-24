@@ -1638,7 +1638,16 @@ def apply_import():
 
 @app.route('/')
 def index():
-    return render_template('index.html', emotion_meta=chart_meta())
+    return render_template('index.html', emotion_meta=chart_meta(), scope='account')
+
+
+@app.route('/global')
+def global_dashboard():
+    """The same dashboard, over the trades of every account."""
+    return render_template(
+        'index.html', emotion_meta=chart_meta(), scope='all',
+        account_count=Account.query.count(),
+    )
 
 
 @app.route('/new-trade')
@@ -1868,15 +1877,22 @@ def manage_trades():
             'total_score': scores['total_score'],
         })
 
-    trades = (
-        Trade.query.filter_by(account_id=get_active_account().id)
-        .order_by(Trade.position.asc())
-        .all()
-    )
+    if request.args.get('scope') == 'all':
+        # every account; positions only mean something inside one account
+        trades = Trade.query.order_by(Trade.id.asc()).all()
+    else:
+        trades = (
+            Trade.query.filter_by(account_id=get_active_account().id)
+            .order_by(Trade.position.asc())
+            .all()
+        )
+    account_names = {a.id: a.name for a in Account.query.all()}
     result = []
     for t in trades:
         result.append({
             'id': t.id,
+            'account_id': t.account_id,
+            'account': account_names.get(t.account_id, ''),
             'ticker': t.ticker,
             'entry_datetime': t.entry_datetime,
             'exit_datetime': t.exit_datetime,

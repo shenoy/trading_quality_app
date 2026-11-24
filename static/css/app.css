@@ -69,7 +69,7 @@ h5 { font-size: 1.0625rem; font-weight: 600; }
 .app-nav__inner {
     display: flex;
     align-items: stretch;
-    gap: 1.5rem;
+    gap: 1rem;
     height: 56px;
 }
 .app-brand {
@@ -95,7 +95,7 @@ h5 { font-size: 1.0625rem; font-weight: 600; }
     position: relative;
     display: flex;
     align-items: center;
-    padding: 0 0.75rem;
+    padding: 0 0.5rem;
     color: var(--tt-ink-2);
     font-size: 0.9rem;
     font-weight: 500;
@@ -107,13 +107,20 @@ h5 { font-size: 1.0625rem; font-weight: 600; }
 .app-links a[aria-current="page"]::after {
     content: "";
     position: absolute;
-    left: 0.75rem;
-    right: 0.75rem;
+    left: 0.5rem;
+    right: 0.5rem;
     bottom: 0;
     height: 2px;
     background: var(--tt-accent);
 }
 .app-nav__action { display: flex; align-items: center; gap: 0.5rem; }
+
+/* Mid-size screens (container 960px): keep all links visible by dropping the brand text */
+@media (min-width: 992px) and (max-width: 1199.98px) {
+    .app-brand { font-size: 0; gap: 0; }
+    .app-links a { padding: 0 0.35rem; font-size: 0.85rem; }
+    .app-links a[aria-current="page"]::after { left: 0.35rem; right: 0.35rem; }
+}
 
 /* ---------- Cards ---------- */
 .card {
@@ -195,8 +202,8 @@ h5 { font-size: 1.0625rem; font-weight: 600; }
     .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .stat-row .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
-/* Phones: brand and Log trade on top, section links get their own scrollable row */
-@media (max-width: 767.98px) {
+/* Tablets and phones: brand and buttons on top, section links get their own scrollable row */
+@media (max-width: 991.98px) {
     .app-nav__inner { height: auto; flex-wrap: wrap; gap: 0 1rem; padding-top: 0.5rem; }
     .app-brand { height: 40px; }
     .app-nav__action { margin-left: auto; height: 40px; }

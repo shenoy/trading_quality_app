@@ -7,6 +7,7 @@
         </a>
         <div class="app-links">
             <a href="/" {% if p == '/' %}aria-current="page"{% endif %}>Dashboard</a>
+            <a href="/global" {% if p.startswith('/global') %}aria-current="page"{% endif %}>Global</a>
             <a href="/trades-list" {% if p.startswith('/trades-list') or p.startswith('/trade/') or p == '/new-trade' or p.startswith('/import-screenshots') %}aria-current="page"{% endif %}>All trades</a>
             <a href="/ibkr" {% if p == '/ibkr' or p.startswith('/ibkr/') %}aria-current="page"{% endif %}>IBKR trades</a>
             <a href="/ibkr-charts" {% if p.startswith('/ibkr-charts') %}aria-current="page"{% endif %}>IBKR charts</a>

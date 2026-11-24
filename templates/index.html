@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Trading Quality & Balance Dashboard</title>
+    <title>{% if scope == 'all' %}Global Dashboard{% else %}Trading Quality & Balance Dashboard{% endif %}</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     {% include '_assets.html' %}
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -44,13 +44,18 @@
 <body class="app">
     {% include '_nav.html' %}
 
-{% include '_account_bar.html' %}
+{% if scope != 'all' %}{% include '_account_bar.html' %}{% endif %}
 
     <div class="container pb-3">
         <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
             <div>
+                {% if scope == 'all' %}
+                <h1 class="m-0">Global dashboard</h1>
+                <p class="page-sub">Every trade from all {{ account_count }} account{{ '' if account_count == 1 else 's' }} combined. Day, Week and Month use your most recent trading day across all of them.</p>
+                {% else %}
                 <h1 class="m-0">Dashboard</h1>
                 <p class="page-sub">Quality, risk and balance across every logged trade.</p>
+                {% endif %}
             </div>
             <div class="btn-group" id="rangeSwitch" role="group" aria-label="Time range for all charts">
                 <button type="button" class="btn btn-outline-secondary btn-sm" data-range="day">Day</button>
@@ -65,6 +70,7 @@
                 <div class="stat-label">Total P&amp;L</div>
                 <div id="statTotalPL" class="hero-figure">$0.00</div>
                 <div class="hero-sub"><span id="statTradeCount">0</span> trades <span id="rangeLabel">logged</span></div>
+                <div class="hero-sub" id="statWinLoss"></div>
             </div>
             <div class="overview-stats">
                 <div class="stat">
@@ -110,6 +116,23 @@
                 </div>
             </div>
         </section>
+
+        {% if scope == 'all' %}
+        <section class="card mb-4" aria-label="By account">
+            <div class="day-strip-head">
+                <h2 class="card-title m-0">By account</h2>
+                <span class="text-muted small" id="acctNote"></span>
+            </div>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead class="table-dark">
+                        <tr><th>Account</th><th class="text-end">Trades</th><th class="text-end">Wins</th><th class="text-end">Losses</th><th class="text-end">Win rate</th><th class="text-end">P&amp;L</th></tr>
+                    </thead>
+                    <tbody id="acctRows"><tr><td colspan="6" class="text-muted">No trades in this period.</td></tr></tbody>
+                </table>
+            </div>
+        </section>
+        {% endif %}
 
         <!-- Charts Column -->
         <div class="row g-4">
@@ -384,7 +407,7 @@
         }
 
         async function fetchAndRenderData() {
-            const response = await fetch('/api/trades');
+            const response = await fetch({{ ('/api/trades?scope=all' if scope == 'all' else '/api/trades') | tojson }});
             allTrades = await response.json();
             syncRangeButtons();
             renderDashboard();
@@ -397,7 +420,9 @@
 
             if (data && data.length > 0) {
                 let wins = 0;
+                let losses = 0;
                 let totalPL = 0;
+                const perAccount = {};
 
                 data.forEach(t => {
                     if (t.entry_datetime) {
@@ -412,7 +437,13 @@
                     totalPL += tradePL;
                     if (tradePL > 0) {
                         wins++;
+                    } else if (tradePL < 0) {
+                        losses++;
                     }
+
+                    const acct = perAccount[t.account || 'Account'] || (perAccount[t.account || 'Account'] = { n: 0, w: 0, l: 0, pl: 0 });
+                    acct.n++; acct.pl += tradePL;
+                    if (tradePL > 0) acct.w++; else if (tradePL < 0) acct.l++;
                 });
 
                 const winRate = (wins / data.length) * 100;
@@ -430,6 +461,31 @@
                 totalEl.innerText = fmtMoney(totalPL, true);
                 totalEl.className = `hero-figure ${totalPL >= 0 ? 'text-success' : 'text-danger'}`;
                 document.getElementById('statTradeCount').innerText = data.length;
+
+                const even = data.length - wins - losses;
+                document.getElementById('statWinLoss').innerText =
+                    `${wins} win${wins === 1 ? '' : 's'} \u00b7 ${losses} loss${losses === 1 ? '' : 'es'}` +
+                    (even ? ` \u00b7 ${even} breakeven` : '');
+
+                const acctBody = document.getElementById('acctRows');
+                if (acctBody) {
+                    acctBody.textContent = '';
+                    Object.keys(perAccount).sort().forEach(name => {
+                        const a = perAccount[name];
+                        const tr = document.createElement('tr');
+                        const cells = [name, a.n, a.w, a.l, `${(a.w / a.n * 100).toFixed(1)}%`, fmtMoney(a.pl, true)];
+                        cells.forEach((text, i) => {
+                            const td = document.createElement('td');
+                            td.textContent = text;
+                            if (i === 0) td.className = 'fw-semibold';
+                            else td.className = 'text-end' + (i === 5 ? (a.pl >= 0 ? ' text-success' : ' text-danger') : '');
+                            tr.appendChild(td);
+                        });
+                        acctBody.appendChild(tr);
+                    });
+                    document.getElementById('acctNote').innerText =
+                        `${Object.keys(perAccount).length} account${Object.keys(perAccount).length === 1 ? '' : 's'} traded in this period`;
+                }
             }
 
             // All trade charts: trades in the order they were CLOSED (exit time).
