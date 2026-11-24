@@ -1,0 +1,123 @@
+{% macro rule_form(action, v, label, categories, error=None, default_category='entry') %}
+<form method="POST" action="{{ action }}" class="rule-form">
+    {% if error %}<div class="alert alert-danger py-2 mb-3" role="alert">{{ error }}</div>{% endif %}
+    <div class="rule-formgrid">
+        <div>
+            <label class="form-label">Rule</label>
+            <input name="text" class="form-control" maxlength="300" required value="{{ v.get('text', '') }}" placeholder="e.g. Risk no more than 0.5% of the account on any trade">
+        </div>
+        <div>
+            <label class="form-label">Category</label>
+            <select name="category" class="form-select">
+                {% for key, name in categories %}
+                <option value="{{ key }}" {% if (v.get('category') or default_category) == key %}selected{% endif %}>{{ name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="rule-why">
+            <label class="form-label">Why this rule <span class="text-muted fw-normal">(optional)</span></label>
+            <textarea name="why" class="form-control" rows="2" maxlength="500" placeholder="What it protects me from">{{ v.get('why', '') }}</textarea>
+        </div>
+    </div>
+    <div class="d-flex gap-2 mt-3">
+        <button class="btn btn-primary">{{ label }}</button>
+        <button type="button" class="btn btn-outline-secondary" data-cancel>Cancel</button>
+    </div>
+</form>
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trading rules</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    {% include '_assets.html' %}
+</head>
+<body class="app">
+    {% include '_nav.html' %}
+
+<div class="container">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
+        <div>
+            <h1 class="m-0">Trading rules</h1>
+            <p class="page-sub">Shared across every account. {% if total %}{{ total }} rule{{ '' if total == 1 else 's' }}, numbered so you can cite them.{% else %}The rules you have decided to trade by.{% endif %}</p>
+        </div>
+        <button type="button" class="btn btn-primary" id="addToggle" aria-expanded="{{ 'true' if open_add else 'false' }}" aria-controls="addPanel">Add rule</button>
+    </div>
+
+    {% if message %}<div class="alert alert-{{ message[0] }}" role="status">{{ message[1] }}</div>{% endif %}
+    {% if error and not open_add and not edit_id %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+
+    <div class="card rule-panel mb-4" id="addPanel" {% if not open_add %}hidden{% endif %}>
+        <h2 class="rule-panel-title">New rule</h2>
+        {{ rule_form('/rules', form if open_add else {}, 'Add rule', categories, error if open_add else None) }}
+    </div>
+
+    {% for group in groups %}
+    <section class="card rule-group mb-3" aria-labelledby="cat-{{ group.key }}">
+        <div class="rule-group-head">
+            <h2 class="card-title m-0" id="cat-{{ group.key }}">{{ group.label }}</h2>
+            <span class="text-muted small">{{ group.rules | length }} rule{{ '' if group.rules | length == 1 else 's' }}</span>
+        </div>
+        <ul class="rule-list">
+            {% for number, rule in group.rules %}
+            <li class="rule-item">
+                <div class="rule-main">
+                    <span class="rule-num" aria-label="Rule {{ number }}">{{ number }}</span>
+                    <div class="rule-body">
+                        <div class="rule-text">{{ rule.text }}</div>
+                        {% if rule.why %}<div class="rule-whytext">{{ rule.why }}</div>{% endif %}
+                    </div>
+                    <div class="rule-actions">
+                        <button type="button" class="btn btn-link btn-sm rule-editbtn" data-edit="{{ rule.id }}">Edit</button>
+                        <form method="POST" action="/rules/{{ rule.id }}/delete" class="d-inline" onsubmit="return confirm('Delete this rule?')">
+                            <button class="btn btn-link btn-sm rule-delete">Delete</button>
+                        </form>
+                    </div>
+                </div>
+                <div class="rule-edit" id="edit-{{ rule.id }}" {% if edit_id != rule.id %}hidden{% endif %}>
+                    {{ rule_form('/rules/' ~ rule.id ~ '/edit', form if edit_id == rule.id else {'text': rule.text, 'why': rule.why or '', 'category': rule.category}, 'Save changes', categories, error if edit_id == rule.id else None) }}
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% else %}
+    <div class="card rule-empty">
+        <p class="mb-0">No rules yet. Press &ldquo;Add rule&rdquo; and write down the first one, such as the one you break most often.</p>
+    </div>
+    {% endfor %}
+</div>
+
+<script>
+(function () {
+    var panel = document.getElementById('addPanel');
+    var toggle = document.getElementById('addToggle');
+    function setAdd(open) {
+        panel.hidden = !open;
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) { var first = panel.querySelector('input[name=text]'); if (first) first.focus(); }
+    }
+    toggle.addEventListener('click', function () { setAdd(panel.hidden); });
+    panel.querySelector('[data-cancel]').addEventListener('click', function () { setAdd(false); });
+
+    document.querySelectorAll('[data-edit]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var box = document.getElementById('edit-' + button.dataset.edit);
+            box.hidden = !box.hidden;
+            if (!box.hidden) box.querySelector('input[name=text]').focus();
+        });
+    });
+    document.querySelectorAll('.rule-edit [data-cancel]').forEach(function (button) {
+        button.addEventListener('click', function () { button.closest('.rule-edit').hidden = true; });
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        if (!panel.hidden) setAdd(false);
+        document.querySelectorAll('.rule-edit:not([hidden])').forEach(function (box) { box.hidden = true; });
+    });
+})();
+</script>
+</body>
+</html>

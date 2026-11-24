@@ -69,7 +69,7 @@ h5 { font-size: 1.0625rem; font-weight: 600; }
 .app-nav__inner {
     display: flex;
     align-items: stretch;
-    gap: 1rem;
+    gap: 0.75rem;
     height: 56px;
 }
 .app-brand {
@@ -95,9 +95,9 @@ h5 { font-size: 1.0625rem; font-weight: 600; }
     position: relative;
     display: flex;
     align-items: center;
-    padding: 0 0.5rem;
+    padding: 0 0.45rem;
     color: var(--tt-ink-2);
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     font-weight: 500;
     text-decoration: none;
     white-space: nowrap;
@@ -107,8 +107,8 @@ h5 { font-size: 1.0625rem; font-weight: 600; }
 .app-links a[aria-current="page"]::after {
     content: "";
     position: absolute;
-    left: 0.5rem;
-    right: 0.5rem;
+    left: 0.45rem;
+    right: 0.45rem;
     bottom: 0;
     height: 2px;
     background: var(--tt-accent);
@@ -118,8 +118,10 @@ h5 { font-size: 1.0625rem; font-weight: 600; }
 /* Mid-size screens (container 960px): keep all links visible by dropping the brand text */
 @media (min-width: 992px) and (max-width: 1199.98px) {
     .app-brand { font-size: 0; gap: 0; }
-    .app-links a { padding: 0 0.35rem; font-size: 0.85rem; }
-    .app-links a[aria-current="page"]::after { left: 0.35rem; right: 0.35rem; }
+    .app-links a { padding: 0 0.3rem; font-size: 0.85rem; }
+    .app-links a[aria-current="page"]::after { left: 0.3rem; right: 0.3rem; }
+    .app-nav__action { gap: 0.35rem; }
+    .app-nav__action .btn { padding-inline: 0.5rem; }
 }
 
 /* ---------- Cards ---------- */
@@ -638,4 +640,52 @@ details.emo { margin-bottom: 0.5rem; }
     .conf-actions-cell { text-align: left; }
     .conf-table tr.conf-edit-row:not([hidden]) { display: block; }
     .conf-table tr.conf-edit-row td { display: block; width: auto !important; }
+}
+
+/* ---------- Trading rules ---------- */
+.rule-panel { padding: 1.5rem; }
+.rule-panel-title { margin: 0 0 1rem; font-size: 1.15rem; }
+.rule-formgrid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 1rem 1.25rem;
+}
+.rule-why { grid-column: 1 / -1; }
+@media (max-width: 767.98px) { .rule-formgrid { grid-template-columns: 1fr; } }
+
+.rule-group-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 1.25rem 0.75rem;
+}
+.rule-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--tt-line-soft); }
+.rule-item { border-bottom: 1px solid var(--tt-line-soft); }
+.rule-item:last-child { border-bottom: 0; }
+.rule-main { display: flex; align-items: flex-start; gap: 0.9rem; padding: 0.9rem 1.25rem; }
+.rule-num {
+    display: grid;
+    flex: 0 0 1.75rem;
+    height: 1.75rem;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--tt-accent-soft);
+    color: var(--tt-accent);
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+.rule-body { flex: 1; min-width: 0; }
+.rule-text { font-weight: 600; overflow-wrap: anywhere; }
+.rule-whytext { margin-top: 0.2rem; color: var(--tt-ink-3); font-size: 0.875rem; overflow-wrap: anywhere; white-space: pre-line; }
+.rule-actions { flex: 0 0 auto; white-space: nowrap; }
+.rule-editbtn { padding: 0 0.4rem; color: var(--tt-accent); font-size: 0.85rem; text-decoration: none; }
+.rule-editbtn:hover { text-decoration: underline; }
+.rule-delete { padding: 0 0.4rem; color: var(--tt-loss); font-size: 0.85rem; text-decoration: none; }
+.rule-delete:hover { text-decoration: underline; color: var(--tt-loss); }
+.rule-edit { padding: 1.25rem; background: var(--tt-wash); border-top: 1px solid var(--tt-line-soft); }
+.rule-empty { padding: 2rem 1.25rem; color: var(--tt-ink-3); text-align: center; }
+@media (max-width: 575.98px) {
+    .rule-main { flex-wrap: wrap; }
+    .rule-actions { flex-basis: 100%; padding-left: 2.65rem; }
 }

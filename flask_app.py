@@ -147,6 +147,26 @@ class SkillReview(db.Model):
     reviewed_on = db.Column(db.String(10), unique=True, nullable=False)   # YYYY-MM-DD
 
 
+# --- TRADING RULES ---
+# Shared by the whole app (no account_id): the rules belong to the trader.
+RULE_CATEGORIES = [
+    ('entry', 'Entry'),
+    ('exit', 'Exit'),
+    ('risk', 'Risk management'),
+    ('psychology', 'Psychology'),
+    ('routine', 'Routine and review'),
+    ('other', 'Other'),
+]
+
+
+class TradingRule(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    text = db.Column(db.String(300), nullable=False)
+    category = db.Column(db.String(20), nullable=False, default='other')
+    why = db.Column(db.String(500), nullable=True)
+    created = db.Column(db.DateTime, default=datetime.utcnow)
+
+
 class AppSetting(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     key = db.Column(db.String(50), unique=True, nullable=False)
@@ -2332,6 +2352,101 @@ def confidence_review():
         db.session.add(SkillReview(reviewed_on=today))
         db.session.commit()
     return redirect(url_for('confidence_page', msg='reviewed'))
+
+
+# --- TRADING RULES PAGE ---
+RULE_LIMITS = {'text': 300, 'why': 500}
+RULE_MESSAGES = {
+    'added': ('success', 'Rule added.'),
+    'saved': ('success', 'Rule saved.'),
+    'deleted': ('success', 'Rule deleted.'),
+}
+RULE_ERRORS = {
+    'empty': 'Please write the rule first.',
+    'long': 'Something is too long. Please shorten it.',
+    'category': 'Please choose a category.',
+    'missing': 'That rule no longer exists.',
+}
+
+
+def rule_parse():
+    """Reads the rule form. Returns (values, error code or None)."""
+    text_value = (request.form.get('text') or '').strip()
+    why = (request.form.get('why') or '').strip()
+    category = request.form.get('category') or ''
+    err = None
+    if not text_value:
+        err = 'empty'
+    elif len(text_value) > RULE_LIMITS['text'] or len(why) > RULE_LIMITS['why']:
+        err = 'long'
+    elif category not in dict(RULE_CATEGORIES):
+        err = 'category'
+    return {'text': text_value, 'why': why or None, 'category': category}, err
+
+
+def render_rules(error=None, form=None, open_add=False, edit_id=None):
+    by_category = {key: [] for key, _ in RULE_CATEGORIES}
+    for rule in TradingRule.query.order_by(TradingRule.id).all():
+        by_category.setdefault(
+            rule.category if rule.category in by_category else 'other', []
+        ).append(rule)
+    groups, number = [], 0
+    for key, label in RULE_CATEGORIES:
+        if not by_category[key]:
+            continue
+        numbered = []
+        for rule in by_category[key]:
+            number += 1          # one running number, so a rule can be cited as "rule 7"
+            numbered.append((number, rule))
+        groups.append({'key': key, 'label': label, 'rules': numbered})
+    return render_template(
+        'rules.html',
+        groups=groups,
+        total=number,
+        categories=RULE_CATEGORIES,
+        message=RULE_MESSAGES.get(request.args.get('msg')),
+        error=RULE_ERRORS.get(error or request.args.get('err')),
+        form=form or {},
+        open_add=open_add,
+        edit_id=edit_id,
+    )
+
+
+@app.route('/rules')
+def rules_page():
+    return render_rules()
+
+
+@app.route('/rules', methods=['POST'])
+def rule_add():
+    values, err = rule_parse()
+    if err:
+        return render_rules(error=err, form=dict(request.form), open_add=True)
+    db.session.add(TradingRule(**values))
+    db.session.commit()
+    return redirect(url_for('rules_page', msg='added'))
+
+
+@app.route('/rules/<int:id>/edit', methods=['POST'])
+def rule_edit(id):
+    rule = db.session.get(TradingRule, id)
+    if rule is None:
+        return redirect(url_for('rules_page', err='missing'))
+    values, err = rule_parse()
+    if err:
+        return render_rules(error=err, form=dict(request.form), edit_id=id)
+    rule.text, rule.why, rule.category = values['text'], values['why'], values['category']
+    db.session.commit()
+    return redirect(url_for('rules_page', msg='saved'))
+
+
+@app.route('/rules/<int:id>/delete', methods=['POST'])
+def rule_delete(id):
+    rule = db.session.get(TradingRule, id)
+    if rule:
+        db.session.delete(rule)
+        db.session.commit()
+    return redirect(url_for('rules_page', msg='deleted'))
 
 
 if __name__ == '__main__':
