@@ -169,14 +169,14 @@ h5 { font-size: 1.0625rem; font-weight: 600; }
 }
 .hero-sub { color: var(--tt-ink-3); font-size: 0.875rem; }
 
-.overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
+.overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 .overview-main { padding: 1.5rem; }
 .overview-stats {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     border-left: 1px solid var(--tt-line-soft);
 }
-.overview-stats .stat { padding: 1.5rem; }
+.overview-stats .stat { padding: 1.5rem 1.25rem; }
 .overview-stats .stat + .stat { border-left: 1px solid var(--tt-line-soft); }
 
 .day-strip-head {
@@ -214,9 +214,10 @@ h5 { font-size: 1.0625rem; font-weight: 600; }
 }
 @media (max-width: 575.98px) {
     .overview-main { padding: 1.25rem 1.5rem; }
-    .overview-stats .stat { padding: 1rem 1.5rem; }
-    .overview-stats { grid-template-columns: 1fr; }
-    .overview-stats .stat + .stat { border-left: 0; border-top: 1px solid var(--tt-line-soft); }
+    .overview-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .overview-stats .stat { padding: 1rem 1.25rem; }
+    .overview-stats .stat:nth-child(n+3) { border-top: 1px solid var(--tt-line-soft); }
+    .overview-stats .stat:nth-child(3) { border-left: 0; }
 }
 
 /* ---------- Charts ---------- */
@@ -689,3 +690,7 @@ details.emo { margin-bottom: 0.5rem; }
     .rule-main { flex-wrap: wrap; }
     .rule-actions { flex-basis: 100%; padding-left: 2.65rem; }
 }
+
+/* Wins and losses by account/day: scrolls inside its card once it gets long */
+.group-scroll { max-height: 22rem; overflow: auto; }
+.group-scroll .table > thead th { position: sticky; top: 0; z-index: 1; }

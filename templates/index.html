@@ -78,6 +78,10 @@
                     <div id="statWinRate" class="stat-value">0.00%</div>
                 </div>
                 <div class="stat">
+                    <div class="stat-label">Average R:R</div>
+                    <div id="statAvgRR" class="stat-value">0.00</div>
+                </div>
+                <div class="stat">
                     <div class="stat-label">Expected value per trade</div>
                     <div id="statEV" class="stat-value">$0.00</div>
                 </div>
@@ -117,22 +121,21 @@
             </div>
         </section>
 
-        {% if scope == 'all' %}
-        <section class="card mb-4" aria-label="By account">
+        {% set group_label = 'Account' if scope == 'all' else 'Day' %}
+        <section class="card mb-4" aria-label="Wins and losses by {{ group_label | lower }}">
             <div class="day-strip-head">
-                <h2 class="card-title m-0">By account</h2>
+                <h2 class="card-title m-0">Wins and losses by {{ group_label | lower }}</h2>
                 <span class="text-muted small" id="acctNote"></span>
             </div>
-            <div class="table-responsive">
+            <div class="group-scroll">
                 <table class="table align-middle mb-0">
                     <thead class="table-dark">
-                        <tr><th>Account</th><th class="text-end">Trades</th><th class="text-end">Wins</th><th class="text-end">Losses</th><th class="text-end">Win rate</th><th class="text-end">P&amp;L</th></tr>
+                        <tr><th>{{ group_label }}</th><th class="text-end">Trades</th><th class="text-end">Wins</th><th class="text-end">Losses</th><th class="text-end">Win rate</th><th class="text-end">Avg R:R</th><th class="text-end">P&amp;L</th></tr>
                     </thead>
-                    <tbody id="acctRows"><tr><td colspan="6" class="text-muted">No trades in this period.</td></tr></tbody>
+                    <tbody id="acctRows"><tr><td colspan="7" class="text-muted">No trades in this period.</td></tr></tbody>
                 </table>
             </div>
         </section>
-        {% endif %}
 
         <!-- Charts Column -->
         <div class="row g-4">
@@ -274,6 +277,9 @@
         let dailyEVChartInstance = null;
         let emotionChartInstance = null;
         const EMOTION_META = {{ emotion_meta | tojson }};
+
+        const SCOPE = {{ scope | tojson }};
+        const fmtRR = v => `${v > 0 ? '+' : ''}${v.toFixed(2)}`;
 
         // -$1,234.56 / +$1,234.56 (sign first, thousands separators)
         function fmtMoney(v, withPlus) {
@@ -422,7 +428,8 @@
                 let wins = 0;
                 let losses = 0;
                 let totalPL = 0;
-                const perAccount = {};
+                let rrTotal = 0;
+                const perGroup = {};
 
                 data.forEach(t => {
                     if (t.entry_datetime) {
@@ -435,21 +442,30 @@
                     const tradePL = risk * rr; 
 
                     totalPL += tradePL;
+                    rrTotal += rr;
                     if (tradePL > 0) {
                         wins++;
                     } else if (tradePL < 0) {
                         losses++;
                     }
 
-                    const acct = perAccount[t.account || 'Account'] || (perAccount[t.account || 'Account'] = { n: 0, w: 0, l: 0, pl: 0 });
-                    acct.n++; acct.pl += tradePL;
-                    if (tradePL > 0) acct.w++; else if (tradePL < 0) acct.l++;
+                    // global page groups by account, an account's own page by day
+                    const key = SCOPE === 'all' ? (t.account || 'Account') : (dayOf(t) || 'No date');
+                    const grp = perGroup[key] || (perGroup[key] = { n: 0, w: 0, l: 0, pl: 0, rr: 0 });
+                    grp.n++; grp.pl += tradePL; grp.rr += rr;
+                    if (tradePL > 0) grp.w++; else if (tradePL < 0) grp.l++;
                 });
 
                 const winRate = (wins / data.length) * 100;
                 const expectedValue = totalPL / data.length;
 
                 document.getElementById('statWinRate').innerText = `${winRate.toFixed(2)}%`;
+
+                // average R:R of the trades in the period chosen above (Day / Week / Month / All)
+                const avgRRValue = rrTotal / data.length;
+                const avgRREl = document.getElementById('statAvgRR');
+                avgRREl.innerText = fmtRR(avgRRValue);
+                avgRREl.className = `stat-value ${avgRRValue >= 0 ? 'text-success' : 'text-danger'}`;
                 
                 const evElement = document.getElementById('statEV');
                 evElement.innerText = fmtMoney(expectedValue);
@@ -468,24 +484,33 @@
                     (even ? ` \u00b7 ${even} breakeven` : '');
 
                 const acctBody = document.getElementById('acctRows');
-                if (acctBody) {
-                    acctBody.textContent = '';
-                    Object.keys(perAccount).sort().forEach(name => {
-                        const a = perAccount[name];
-                        const tr = document.createElement('tr');
-                        const cells = [name, a.n, a.w, a.l, `${(a.w / a.n * 100).toFixed(1)}%`, fmtMoney(a.pl, true)];
-                        cells.forEach((text, i) => {
-                            const td = document.createElement('td');
-                            td.textContent = text;
-                            if (i === 0) td.className = 'fw-semibold';
-                            else td.className = 'text-end' + (i === 5 ? (a.pl >= 0 ? ' text-success' : ' text-danger') : '');
-                            tr.appendChild(td);
-                        });
-                        acctBody.appendChild(tr);
+                acctBody.textContent = '';
+                const keys = Object.keys(perGroup).sort();
+                if (SCOPE !== 'all') keys.reverse();          // newest day first
+                keys.forEach(key => {
+                    const g = perGroup[key];
+                    const avg = g.rr / g.n;
+                    const label = SCOPE === 'all' || key === 'No date'
+                        ? key
+                        : dateFromKey(key).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+                    const cells = [label, g.n, g.w, g.l, `${(g.w / g.n * 100).toFixed(1)}%`, fmtRR(avg), fmtMoney(g.pl, true)];
+                    const tr = document.createElement('tr');
+                    cells.forEach((text, i) => {
+                        const td = document.createElement('td');
+                        td.textContent = text;
+                        if (i === 0) td.className = 'fw-semibold text-nowrap';
+                        else {
+                            const tone = i === 5 ? (avg >= 0 ? ' text-success' : ' text-danger')
+                                : i === 6 ? (g.pl >= 0 ? ' text-success' : ' text-danger') : '';
+                            td.className = 'text-end' + tone;
+                        }
+                        tr.appendChild(td);
                     });
-                    document.getElementById('acctNote').innerText =
-                        `${Object.keys(perAccount).length} account${Object.keys(perAccount).length === 1 ? '' : 's'} traded in this period`;
-                }
+                    acctBody.appendChild(tr);
+                });
+                const noun = SCOPE === 'all' ? 'account' : 'trading day';
+                document.getElementById('acctNote').innerText =
+                    `${keys.length} ${noun}${keys.length === 1 ? '' : 's'} in this period`;
             }
 
             // All trade charts: trades in the order they were CLOSED (exit time).
