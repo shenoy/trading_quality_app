@@ -155,6 +155,21 @@
                     </div>
                 </div>
 
+                <!-- Expectancy: expected value per trade over time -->
+                <div class="card shadow-sm p-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h4 class="card-title m-0">Expectancy <small class="text-muted fs-6">(average $ per trade, in exit-time order)</small></h4>
+                        <div class="btn-group" role="group">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resizeChart('expectancyWrapper', 'small', event)">Small</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm active" onclick="resizeChart('expectancyWrapper', 'medium', event)">Medium</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resizeChart('expectancyWrapper', 'large', event)">Large</button>
+                        </div>
+                    </div>
+                    <div class="chart-container medium" id="expectancyWrapper">
+                        <canvas id="expectancyChart"></canvas>
+                    </div>
+                </div>
+
                 <!-- Emotions (1-10) -->
                 <div class="card shadow-sm p-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
@@ -276,6 +291,7 @@
         let dailyRRChartInstance = null;
         let dailyEVChartInstance = null;
         let emotionChartInstance = null;
+        let expectancyChartInstance = null;
         const EMOTION_META = {{ emotion_meta | tojson }};
 
         const SCOPE = {{ scope | tojson }};
@@ -312,6 +328,7 @@
             else if (wrapperId === 'dailyRRWrapper' && dailyRRChartInstance) dailyRRChartInstance.resize();
             else if (wrapperId === 'dailyEVWrapper' && dailyEVChartInstance) dailyEVChartInstance.resize();
             else if (wrapperId === 'emotionWrapper' && emotionChartInstance) emotionChartInstance.resize();
+            else if (wrapperId === 'expectancyWrapper' && expectancyChartInstance) expectancyChartInstance.resize();
         }
 
         // A trade belongs to the day it was CLOSED (falls back to entry day).
@@ -950,6 +967,84 @@
                     scales: {
                         x: { title: { display: true, text: 'Date' } },
                         y: { title: { display: true, text: 'EV % Change (%)' } }
+                    }
+                }
+            });
+
+            // Expectancy: the average $ result per trade, as a line over the trades (exit order).
+            // "All trades so far" settles as the sample grows; "Last 10 trades" shows the recent form.
+            const tradePnls = byExit.map(pnlOf);
+            let evRunning = 0;
+            const cumulativeEV = tradePnls.map((v, i) => {
+                evRunning += v;
+                return parseFloat((evRunning / (i + 1)).toFixed(2));
+            });
+            const rollingEV = tradePnls.map((v, i, arr) => {
+                const window = arr.slice(Math.max(0, i - windowSize + 1), i + 1);
+                return parseFloat((window.reduce((a, b) => a + b, 0) / window.length).toFixed(2));
+            });
+            if (expectancyChartInstance) { expectancyChartInstance.destroy(); expectancyChartInstance = null; }
+            expectancyChartInstance = new Chart(document.getElementById('expectancyChart').getContext('2d'), {
+                type: 'line',
+                data: {
+                    labels: exitLabels,
+                    datasets: [
+                        {
+                            label: 'EV per trade, all trades so far ($)',
+                            data: cumulativeEV,
+                            borderColor: TT.accent,
+                            backgroundColor: TT.accent,
+                            borderWidth: 2.5,
+                            pointRadius: cumulativeEV.length > 60 ? 0 : 2,
+                            pointHoverRadius: 4,
+                            order: 1,
+                            tension: 0.1
+                        },
+                        {
+                            label: `EV per trade, last ${windowSize} trades ($)`,
+                            data: rollingEV,
+                            borderColor: '#b7791f',
+                            backgroundColor: '#b7791f',
+                            borderWidth: 2,
+                            borderDash: [5, 5],
+                            pointRadius: 0,
+                            pointHoverRadius: 4,
+                            order: 2,
+                            tension: 0.1
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    scales: {
+                        x: { title: { display: true, text: 'Exit time' } },
+                        y: {
+                            title: { display: true, text: 'Expected value per trade ($)' },
+                            ticks: { callback: v => fmtMoney(v).replace(/\.00$/, '') },
+                            // make the break-even line (0) stand out
+                            grid: {
+                                color: ctx => ctx.tick.value === 0 ? TT.ink3 : TT.grid,
+                                lineWidth: ctx => ctx.tick.value === 0 ? 1.5 : 1
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: { position: 'top' },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    const index = context[0].dataIndex;
+                                    const t = byExit[index];
+                                    const when = t.exit_datetime ? `exit ${t.exit_datetime.replace('T', ' ')}` : 'no exit time';
+                                    const where = SCOPE === 'all' && t.account ? `${t.account}, ` : '';
+                                    return `Trade ${index + 1}: ${t.ticker} (${where}${when})`;
+                                },
+                                label: ctx => `${ctx.dataset.label}: ${fmtMoney(ctx.parsed.y, true)}`,
+                                afterBody: context => `This trade: ${fmtMoney(tradePnls[context[0].dataIndex], true)}`
+                            }
+                        }
                     }
                 }
             });
