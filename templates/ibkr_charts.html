@@ -17,13 +17,7 @@
         }
         .chart-container.small { height: 220px; }
         .chart-container.medium { height: 350px; }
-        .chart-container.large { height: 520px; }}");
-            background-size: cover;
-            background-position: center;
-            background-repeat: no-repeat;
-            background-attachment: fixed;
-            min-height: 100vh;
-        }
+        .chart-container.large { height: 520px; }
     </style>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='tracker.svg') }}">
 </head>
@@ -68,6 +62,22 @@
                     </div>
                     <div class="chart-container medium" id="dailyPLWrapper">
                         <canvas id="ibkrDailyPLChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Screenshots for each trade -->
+                <div class="card shadow-sm p-4">
+                    <div class="d-flex justify-content-between align-items-baseline mb-3">
+                        <h4 class="card-title m-0">Trade screenshots</h4>
+                        <span class="text-muted small" id="shotNote"></span>
+                    </div>
+                    <div class="group-scroll">
+                        <table class="table align-middle mb-0">
+                            <thead class="table-dark">
+                                <tr><th>#</th><th>Ticker</th><th>Exited</th><th class="text-end">P&amp;L</th><th>Screenshot</th></tr>
+                            </thead>
+                            <tbody id="shotRows"><tr><td colspan="5" class="text-muted">No IBKR trades yet.</td></tr></tbody>
+                        </table>
                     </div>
                 </div>
 
@@ -134,6 +144,37 @@
                 const dailyPLValues = sortedDates.map(date => parseFloat(dailyPLMap[date].toFixed(2)));
                 const dailyColors = dailyPLValues.map(val => val >= 0 ? TT.gainBar : TT.lossBar);
 
+                const shots = data.map(t => t.screenshot_url || '');
+
+                // Table of screenshots, newest trade first: open the link, or jump to Edit to add one.
+                const shotBody = document.getElementById('shotRows');
+                shotBody.textContent = '';
+                for (let i = data.length - 1; i >= 0; i--) {
+                    const t = data[i];
+                    const pl = parseFloat(t.pnl) || 0;
+                    const tr = document.createElement('tr');
+                    const cells = [i + 1, tickers[i], exitTimes[i], `${pl < 0 ? '-' : (pl > 0 ? '+' : '')}$${Math.abs(pl).toFixed(2)}`];
+                    cells.forEach((text, c) => {
+                        const td = document.createElement('td');
+                        td.textContent = text;
+                        if (c === 3) td.className = 'text-end fw-semibold ' + (pl > 0 ? 'text-success' : (pl < 0 ? 'text-danger' : ''));
+                        if (c === 2) td.className = 'text-nowrap';
+                        tr.appendChild(td);
+                    });
+                    const last = document.createElement('td');
+                    const link = document.createElement('a');
+                    if (shots[i]) {
+                        link.href = shots[i]; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Open screenshot';
+                    } else {
+                        link.href = '/ibkr/edit/' + t.id; link.className = 'text-muted'; link.textContent = 'Add one';
+                    }
+                    last.appendChild(link);
+                    tr.appendChild(last);
+                    shotBody.appendChild(tr);
+                }
+                const withShot = shots.filter(Boolean).length;
+                document.getElementById('shotNote').innerText = `${withShot} of ${data.length} trades have a screenshot`;
+
                 const commonTooltipOptions = {
                     plugins: {
                         tooltip: {
@@ -169,7 +210,27 @@
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
-                        ...commonTooltipOptions,
+                        interaction: { mode: 'nearest', intersect: true },
+                        // click a point to open that trade's screenshot
+                        onClick: (event, elements) => {
+                            if (!elements.length) return;
+                            const link = shots[elements[0].index];
+                            if (link) window.open(link, '_blank', 'noopener');
+                        },
+                        onHover: (event, elements) => {
+                            const hit = elements.length && shots[elements[0].index];
+                            event.native.target.style.cursor = hit ? 'pointer' : 'default';
+                        },
+                        plugins: {
+                            tooltip: {
+                                callbacks: {
+                                    ...commonTooltipOptions.plugins.tooltip.callbacks,
+                                    footer: context => shots[context[0].dataIndex]
+                                        ? 'Click to open the screenshot'
+                                        : 'No screenshot yet (add one under IBKR trades > Edit)'
+                                }
+                            }
+                        },
                         scales: {
                             x: { title: { display: true, text: 'Trade Sequence' } },
                             y: { title: { display: true, text: 'Balance ($)' } }

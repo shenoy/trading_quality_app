@@ -6,14 +6,6 @@
     <title>IBKR Trades Tracker</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     {% include '_assets.html' %}
-    <style>}");
-        background-size: cover;          /* Scales image to cover the entire screen */
-        background-position: center;     /* Centers the image */
-        background-repeat: no-repeat;    /* Prevents tiling */
-        background-attachment: fixed;    /* Keeps background locked in place while scrolling */
-        min-height: 100vh;
-    }
-</style>
 </head>
 <body class="app">
     {% include '_nav.html' %}
@@ -65,6 +57,11 @@
                             </div>
                         </div>
 
+                        <div class="mb-3">
+                            <label class="form-label">Screenshot link <span class="text-muted fw-normal">(optional)</span></label>
+                            <input type="url" class="form-control" name="screenshot_url" maxlength="500" placeholder="https://...">
+                        </div>
+
                         <button type="submit" class="btn btn-primary w-100">Add IBKR Trade</button>
                     </form>
                 </div>
@@ -87,6 +84,7 @@
                                     <th>Profit/Loss</th>
                                     <th>Return %</th>
                                     <th>Balance</th>
+                                    <th>Chart</th>
                                     <th>Action</th>
                                 </tr>
                             </thead>
@@ -117,6 +115,11 @@
                                         </span>
                                     </td>
                                     <td>
+                                        {% if trade.screenshot_url %}
+                                        <a href="{{ trade.screenshot_url }}" target="_blank" rel="noopener noreferrer">Open</a>
+                                        {% else %}<span class="text-muted">&mdash;</span>{% endif %}
+                                    </td>
+                                    <td>
                                         <div class="d-flex gap-1">
                                             <a href="/ibkr/edit/{{ trade.id }}" class="btn btn-sm btn-warning">Edit</a>
                                             <form action="/ibkr/delete/{{ trade.id }}" method="POST" onsubmit="return confirm('Delete this IBKR trade?');">
@@ -127,7 +130,7 @@
                                 </tr>
                                 {% else %}
                                 <tr>
-                                    <td colspan="10" class="text-center text-muted py-4">No IBKR trades logged yet.</td>
+                                    <td colspan="11" class="text-center text-muted py-4">No IBKR trades logged yet.</td>
                                 </tr>
                                 {% endfor %}
                             </tbody>

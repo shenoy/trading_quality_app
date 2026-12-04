@@ -109,6 +109,7 @@ class IBKRTrade(db.Model):
     exit_price = db.Column(db.Float, nullable=False, default=0.0)
     pnl = db.Column(db.Float, nullable=False, default=0.0)
     balance = db.Column(db.Float, nullable=False, default=0.0)
+    screenshot_url = db.Column(db.String(500), nullable=True)
     timestamp = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -406,6 +407,13 @@ def ensure_schema():
         if 'import_sheets' not in account_columns:
             db.session.execute(
                 text('ALTER TABLE account ADD COLUMN import_sheets TEXT')
+            )
+        ibkr_columns = {
+            row[1] for row in db.session.execute(text('PRAGMA table_info(ibkr_trade)'))
+        }
+        if ibkr_columns and 'screenshot_url' not in ibkr_columns:
+            db.session.execute(
+                text('ALTER TABLE ibkr_trade ADD COLUMN screenshot_url VARCHAR(500)')
             )
         skill_columns = {
             row[1] for row in db.session.execute(text('PRAGMA table_info(skill)'))
@@ -1993,6 +2001,7 @@ def ibkr_trades():
             exit_price=exit_price_val,
             pnl=pnl_val,
             balance=balance_val,
+            screenshot_url=clean_url(request.form.get('screenshot_url')),
         )
         db.session.add(new_ibkr_trade)
         db.session.commit()
@@ -2022,6 +2031,7 @@ def edit_ibkr_trade(id):
             ibkr_trade.exit_price = float(request.form.get('exit_price', 0))
             ibkr_trade.pnl = float(request.form.get('pnl', 0))
             ibkr_trade.balance = float(request.form.get('balance', 0))
+            ibkr_trade.screenshot_url = clean_url(request.form.get('screenshot_url'))
             db.session.commit()
             return redirect(url_for('ibkr_trades'))
         except ValueError:
@@ -2048,6 +2058,7 @@ def api_ibkr_trades():
             'exit_price': t.exit_price,
             'pnl': t.pnl,
             'balance': t.balance,
+            'screenshot_url': t.screenshot_url,
         }
         for t in trades
     ])
